@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ideation: Meal Planning Skill for Claude</title>
+<style>
+  :root{
+    --bg:#faf9f6; --ink:#26221c; --muted:#6b6459; --line:#e4dfd5;
+    --accent:#8a5a2b; --accent-soft:#f3ead9; --accent-text:#6e4620;
+    --info-soft:#e8eef2; --info-text:#33566b;
+    --warn-soft:#f6e8e4; --warn-text:#8a4130;
+    --good-soft:#e9efe3; --good-text:#44603a;
+    --card:#ffffff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.6 Georgia,'Iowan Old Style','Times New Roman',serif;}
+  .page{max-width:900px;margin-inline:auto;padding:48px 28px 64px;}
+  p,li,dd{max-width:70ch}
+  h1{font-size:1.9rem;line-height:1.25;margin:.2em 0 .3em}
+  h2{font-size:1.35rem;margin:2.2em 0 .6em;border-bottom:1px solid var(--line);padding-bottom:.3em}
+  h3{font-size:1.08rem;margin:1.6em 0 .4em}
+  code{font:.86em/1.4 ui-monospace,'SF Mono',Menlo,Consolas,monospace;background:#f1ede4;padding:.1em .35em;border-radius:4px}
+  a{color:var(--accent-text)}
+  .eyebrow{font:700 .72rem/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-text);margin:0 0 .6em}
+  .meta{display:flex;flex-wrap:wrap;gap:.5em 1.6em;margin:.8em 0 0;padding:0;list-style:none;
+    font:.85rem/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--muted)}
+  .meta b{color:var(--ink);font-weight:600}
+  .stats{display:flex;flex-wrap:wrap;gap:12px;margin:1.6em 0 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-width:120px}
+  .stat .n{font:700 1.3rem/1.2 ui-sans-serif,system-ui,sans-serif}
+  .stat .l{font:.72rem/1.3 ui-sans-serif,system-ui,sans-serif;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+  .idea{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 26px;margin:1.2em 0}
+  .idea h3{margin:.1em 0 .5em;font-size:1.15rem}
+  .chiprow{display:flex;flex-wrap:wrap;gap:8px;margin:.2em 0 .9em}
+  .chip{font:600 .72rem/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.04em;padding:.45em .8em;border-radius:999px;border:1px solid var(--line)}
+  .chip.id{background:var(--accent-soft);color:var(--accent-text);border-color:transparent}
+  .chip.axis{background:var(--info-soft);color:var(--info-text);border-color:transparent}
+  .chip.conf{background:var(--good-soft);color:var(--good-text);border-color:transparent}
+  .chip.conf.mid{background:#f2eddc;color:#7a6a2e}
+  .chip.cx{background:#efece6;color:var(--muted);border-color:transparent}
+  .idea dl{margin:.8em 0 0}
+  .idea dt{font:700 .72rem/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:1em 0 .25em}
+  .idea dd{margin:0}
+  .jump{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 20px;margin:1em 0 1.4em;
+    font:.9rem/1.7 ui-sans-serif,system-ui,sans-serif}
+  .jump ol{margin:.2em 0;padding-left:1.4em}
+  table{border-collapse:collapse;width:100%;font:.9rem/1.5 ui-sans-serif,system-ui,sans-serif;margin:1em 0}
+  th,td{border:1px solid var(--line);padding:.55em .8em;text-align:left;vertical-align:top}
+  th{background:var(--accent-soft);color:var(--accent-text);font-weight:700}
+  .callout{border-radius:12px;padding:18px 24px;margin:1.4em 0}
+  .callout .eyebrow{margin-bottom:.4em}
+  .callout.warn{background:var(--warn-soft)} .callout.warn .eyebrow{color:var(--warn-text)}
+  .callout.info{background:var(--info-soft)} .callout.info .eyebrow{color:var(--info-text)}
+  .callout.good{background:var(--good-soft)} .callout.good .eyebrow{color:var(--good-text)}
+  figure{margin:1.2em 0 .4em}
+  figcaption{font:.8rem/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--muted);margin-top:.4em}
+  svg{max-width:100%;height:auto}
+  svg text{font:12.5px ui-sans-serif,system-ui,sans-serif;fill:var(--ink)}
+  svg .small{font-size:11px;fill:var(--muted)}
+  svg .lbl{paint-order:stroke fill;stroke:#ffffff;stroke-width:3px}
+  footer.composition-signal{margin-top:4em;padding-top:1em;border-top:1px solid var(--line);
+    font:.8rem/1.6 ui-sans-serif,system-ui,sans-serif;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="page">
+
+<p class="eyebrow">Ideation &middot; Repo-grounded</p>
+<h1>Meal Planning Skill for Claude</h1>
+<ul class="meta">
+  <li><b>Date</b> 2026-07-11</li>
+  <li><b>Topic</b> meal-planning-skill</li>
+  <li><b>Mode</b> repo-grounded</li>
+  <li><b>Focus</b> Skill/plugin for Claude iOS &middot; Cowork &middot; Code — vendored grocery deals (no MCP), markdown-in-git memory, Wed&rarr;Sat ideation cadence, kw-skill orchestration</li>
+</ul>
+
+<div class="stats">
+  <div class="stat"><div class="n">48</div><div class="l">raw ideas</div></div>
+  <div class="stat"><div class="n">25</div><div class="l">after merge</div></div>
+  <div class="stat"><div class="n">2</div><div class="l">survivors (post user-merge)</div></div>
+  <div class="stat"><div class="n">5/5</div><div class="l">axes covered</div></div>
+  <div class="stat"><div class="n">35</div><div class="l">real liked meals found</div></div>
+</div>
+
+<section id="grounding-context">
+<h2>Grounding Context</h2>
+<p><strong>Codebase context.</strong> The repo is a fresh git init whose substance lives in reference material and a sibling project. <code>reference/</code> holds two prior skill attempts (hermes, openclaw) plus the canonical zeroclaw data (<code>reference/meal-planning/</code>) and raw session memory (<code>reference/zeroclaw-memory/</code>). The sibling repo <code>../grocery_deals</code> contains a battle-tested, single-file, <code>requests</code>-only Python fetcher (PEP 723 inline deps) hitting the Flipp API for Publix + Kroger weekly ads, with a 6-hour cache keyed <code>(ZIP, merchant)</code> and a <code>Deal</code> dataclass carrying <code>product_name, brand, size, regular_price, sale_price, savings, promo_type, valid_from/to</code>. It works as CLI or import with no auth — trivially vendorable, exactly as the user constrained: <em>vendor as-is, no MCP, don't touch the fetch approach</em>.</p>
+<p><strong>Prior-attempt evidence.</strong> The hermes skill encodes a strong interaction design worth keeping: A/B/C option drafts with stable slot addresses (A2 stays A2), partial locks (🔒), explicit-confirmation-only, menus written to <code>menus/YYYY-MM-DD.md</code> (Sunday-start weeks). It also encodes the rule that breaks multi-day planning: drafts live only in chat — <code>menus/README.md</code>: <em>"Drafts, options, and anything not yet locked in by Kevin stays in chat — never written here."</em> Field evidence shows the memory model failing in practice: <code>DINNER_LOG.md</code> holds a single stalled entry (<code>2026-04-29: [Pending User Input]</code>), and <code>menus/2026-04-12.md</code> claims "all meals matched to existing entries in MEALS.md" while none of its four dinners appear in the 4-bullet MEALS.md. <code>reference/zeroclaw-memory/</code> contains the real signal: <strong>35 distinct liked meals</strong>, 17 tracked brands for deal alerts, and preference rules (ground chicken max 1/week, no mushrooms, no seafood, Brussels sprouts rejected) — the seed for a canonical MEALS.md.</p>
+<p><strong>kw skills (call, don't duplicate).</strong> kw-brainstorm auto-searches <code>docs/knowledge/</code>, <code>plans/</code>, <code>docs/solutions/</code> and has a documented Pipeline Mode for non-interactive invocation; kw-plan writes plans to <code>plans/</code>; kw-confidence gut-checks knowns/unknowns (explicitly refuses numeric scoring); kw-review runs strategic-alignment + data-accuracy reviewer agents; kw-work executes plans; kw-compound saves learnings to <code>docs/knowledge/</code>. All accept context as arguments and return text — the caller orchestrates writes and commits.</p>
+<p><strong>External research (value: high).</strong> No existing tool couples live sale data to generative recipe variation — The Dinner Daily matches a fixed recipe catalog to sales (claims 20–25% savings); ChatGPT-style generation has no real sale data; Flipp aggregates flyers but makes no recipes. Markdown-in-git agent memory is a converging 2026 pattern. Scheduled-task ecosystems do daily briefings; multi-day converging brainstorm&rarr;decision arcs are genuine white space. Top meal-app complaints: repetition, rigid imports, ignoring pantry.</p>
+<p><strong>Evidence dossiers</strong> (session scratch, <code>/tmp</code> — cleared on reboot): <code>evidence-deal-data.md</code>, <code>evidence-meal-memory.md</code>, <code>evidence-zeroclaw-memory.md</code>, <code>web-research-digest.md</code> under <code>/tmp/compound-engineering/ce-ideate/d2ada37a/</code>. Past learnings: none (fresh repo).</p>
+</section>
+
+<section id="topic-axes">
+<h2>Topic Axes</h2>
+<ol>
+  <li><strong>deal-data-integration</strong> — how vendored deal scripts feed planning: output shapes, cross-store comparison, deal&rarr;ingredient&rarr;recipe mapping</li>
+  <li><strong>meal-memory</strong> — markdown-in-git schema: meal history, preferences, rotation, menu logs, capturing what was actually cooked and liked</li>
+  <li><strong>ideation-cadence</strong> — Wed&rarr;Sat drip brainstorm, scheduled tasks, convergence to the Sunday plan and shopping list</li>
+  <li><strong>kw-orchestration</strong> — how the skill invokes kw-brainstorm/plan/confidence/review/work/compound and what context passes each way</li>
+  <li><strong>packaging-platform</strong> — skill vs plugin, iOS/Cowork/Code portability, repo layout, where user data vs skill logic lives</li>
+</ol>
+</section>
+
+<section id="ranked-ideas">
+<h2>Ranked Ideas</h2>
+<div class="jump">
+  <strong>Jump to:</strong>
+  <ol>
+    <li><a href="#i1">Shared-brain plugin foundation (merged: architecture + deal board + variation engine + kw calendar + meal cards + almanac)</a></li>
+    <li><a href="#i4">MRP shopping list: BOM &rarr; pantry netting &rarr; per-store split</a></li>
+  </ol>
+</div>
+
+<article class="idea" id="i1">
+  <h3><span style="color:var(--accent-text)">1.</span> Shared-brain plugin foundation <span style="font-weight:400;color:var(--muted)">(merged from former ideas 1 + 2 + 3 + 4 + 5 + 6, per user direction)</span></h3>
+  <div class="chiprow">
+    <span class="chip id">IDEA 1</span><span class="chip axis">packaging + kw-orchestration + meal-memory</span>
+    <span class="chip conf">Confidence 80%</span><span class="chip cx">Complexity High</span>
+  </div>
+  <dl>
+    <dt>Description</dt>
+    <dd><p>The foundation the whole system stands on, built as one coherent direction:</p>
+    <p><strong>(a) Plugin as the cartridge.</strong> A Claude Code plugin ships all behavior: SKILL.md(s), commands, the vendored <code>grocery_deals.py</code> (all deal scripts live in the plugin, called by skills — the old MCP-style <code>TOOLS.md</code> is ignored), and scheduled-task definitions. Versioned and upgradeable; holds no state.</p>
+    <p><strong>(b) Staged data home.</strong> Phase A: the data scaffolding (<code>meals/</code>, <code>menus/</code>, <code>boards/</code>, <code>deals/</code>, <code>docs/knowledge/</code>, <code>plans/</code>) lives <em>inside the plugin repo</em> while the system is iterated — including from Claude Code on iOS. Phase B: once the scaffolding is proven, abstract it into a separate GitHub data repo, migrate the accumulated data, and run the plugin against it. The layout is designed repo-portable from day one so migration is a <code>git mv</code>, not a redesign.</p>
+    <figure>
+      <svg viewBox="0 0 720 260" role="img" aria-label="Plugin ships behavior; a GitHub data repo holds state; Code/Cowork fetch and commit; iOS reads and locks decisions.">
+        <rect x="20" y="20" width="200" height="90" rx="10" fill="#f3ead9" stroke="#c9a97a"/>
+        <text x="120" y="45" text-anchor="middle" font-weight="700">Plugin (cartridge)</text>
+        <text x="120" y="66" text-anchor="middle" class="small">SKILL.md &middot; commands</text>
+        <text x="120" y="82" text-anchor="middle" class="small">grocery_deals.py &middot; schedules</text>
+        <text x="120" y="98" text-anchor="middle" class="small">versioned, upgradeable</text>
+        <rect x="440" y="20" width="260" height="90" rx="10" fill="#e8eef2" stroke="#8fa9ba"/>
+        <text x="570" y="45" text-anchor="middle" font-weight="700">Data home (save file)</text>
+        <text x="570" y="66" text-anchor="middle" class="small">meals/ &middot; menus/ &middot; boards/</text>
+        <text x="570" y="82" text-anchor="middle" class="small">deals/ &middot; docs/knowledge/ &middot; plans/</text>
+        <text x="570" y="98" text-anchor="middle" class="small">Phase A: in plugin repo &middot; Phase B: own repo</text>
+        <line x1="220" y1="65" x2="434" y2="65" stroke="#8a5a2b" stroke-width="1.6" marker-end="url(#a1)"/>
+        <text x="327" y="52" text-anchor="middle" class="small lbl">reads &amp; writes, never stores</text>
+        <rect x="80" y="180" width="240" height="60" rx="10" fill="#ffffff" stroke="#c9c2b4"/>
+        <text x="200" y="204" text-anchor="middle" font-weight="700">Code / Cowork</text>
+        <text x="200" y="222" text-anchor="middle" class="small">fetch deals &middot; commit snapshots &middot; kw stages</text>
+        <rect x="420" y="180" width="220" height="60" rx="10" fill="#ffffff" stroke="#c9c2b4"/>
+        <text x="530" y="204" text-anchor="middle" font-weight="700">Claude iOS (Code + app)</text>
+        <text x="530" y="222" text-anchor="middle" class="small">iterate &middot; read board &middot; lock decisions</text>
+        <line x1="240" y1="180" x2="520" y2="116" stroke="#33566b" stroke-width="1.6" marker-end="url(#a2)"/>
+        <text x="345" y="135" text-anchor="middle" class="small lbl">git push</text>
+        <line x1="530" y1="180" x2="572" y2="116" stroke="#33566b" stroke-width="1.6" marker-end="url(#a2)"/>
+        <text x="600" y="152" text-anchor="middle" class="small lbl">git read/write</text>
+        <defs>
+          <marker id="a1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a5a2b"/></marker>
+          <marker id="a2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#33566b"/></marker>
+        </defs>
+      </svg>
+      <figcaption>Each surface does what it can; git is the handoff. Phase A keeps data inside the plugin repo for fast iteration; Phase B splits it out.</figcaption>
+    </figure>
+    <p><strong>(c) Commit-the-flyer + ranked deal board + persistent option board + Wednesday keying.</strong> The Wednesday scheduled task fetches both stores, runs a validation gate first (non-empty product names, plausible prices, both merchants present — the documented Flipp drift symptoms; on failure, plan from rotation + mood and flag "flyer data suspect"), then commits <em>both</em> artifacts: the <strong>raw deal snapshot</strong> (<code>deals/YYYY-MM-DD.json</code>, kept for reference and cross-reference) and a <strong>ranked deal board</strong> (<code>deals/YYYY-MM-DD-board.md</code>) that diffs both stores' deals against an ingredient watchlist derived from the meal cards — each deal scored by meals-unlocked &times; savings &times; <code>valid_to</code> scarcity &times; rotation freshness. The 17 brands tracked in zeroclaw-memory seed the watchlist. It then seeds a persistent option board (<code>boards/YYYY-MM-DD.md</code>, A/B/C slots + 🔒 locks as data) — deliberately breaking the prior "drafts stay in chat" rule so a Wednesday iOS session and a Saturday Code session resume the same state. The week is keyed to the flyer drop, not Sunday.</p>
+    <p><strong>(d) kw-native contract &amp; weekly calendar.</strong> Every artifact is written to kw-native locations with keyword-rich names so kw-brainstorm's automatic searches find them — no bespoke retrieval. The pipeline runs as a week: Wed kw-brainstorm (Pipeline Mode, seeded with the deal digest), Thu/Fri kw-confidence gut-checks, Sat kw-plan + kw-review (the data-accuracy reviewer receives cached Deal JSON so every "it's BOGO" claim is verified before commit), Sun kw-work (shop), Mon+ kw-compound (retro &rarr; learnings). kw skills are installed via Claude Desktop, so they are available across iOS surfaces too.</p>
+    <figure>
+      <svg viewBox="0 0 720 120" role="img" aria-label="Weekday timeline: Wednesday kw-brainstorm, Thursday and Friday kw-confidence, Saturday kw-plan and kw-review, Sunday kw-work, Monday kw-compound.">
+        <line x1="20" y1="88" x2="700" y2="88" stroke="#c9c2b4" stroke-width="2"/>
+        <g>
+          <rect x="28" y="18" width="120" height="52" rx="9" fill="#f3ead9" stroke="#c9a97a"/>
+          <text x="88" y="39" text-anchor="middle" font-weight="700">kw-brainstorm</text>
+          <text x="88" y="57" text-anchor="middle" class="small">seeded w/ deal digest</text>
+          <circle cx="88" cy="88" r="4" fill="#8a5a2b"/><text x="88" y="110" text-anchor="middle" class="small">Wed</text>
+        </g>
+        <g>
+          <rect x="168" y="18" width="120" height="52" rx="9" fill="#ffffff" stroke="#c9c2b4"/>
+          <text x="228" y="39" text-anchor="middle" font-weight="700">kw-confidence</text>
+          <text x="228" y="57" text-anchor="middle" class="small">gut-check open slots</text>
+          <circle cx="228" cy="88" r="4" fill="#8a5a2b"/><text x="228" y="110" text-anchor="middle" class="small">Thu / Fri</text>
+        </g>
+        <g>
+          <rect x="308" y="18" width="150" height="52" rx="9" fill="#ffffff" stroke="#c9c2b4"/>
+          <text x="383" y="39" text-anchor="middle" font-weight="700">kw-plan + kw-review</text>
+          <text x="383" y="57" text-anchor="middle" class="small">converge; audit prices</text>
+          <circle cx="383" cy="88" r="4" fill="#8a5a2b"/><text x="383" y="110" text-anchor="middle" class="small">Sat</text>
+        </g>
+        <g>
+          <rect x="478" y="18" width="100" height="52" rx="9" fill="#ffffff" stroke="#c9c2b4"/>
+          <text x="528" y="39" text-anchor="middle" font-weight="700">kw-work</text>
+          <text x="528" y="57" text-anchor="middle" class="small">shop / prep list</text>
+          <circle cx="528" cy="88" r="4" fill="#8a5a2b"/><text x="528" y="110" text-anchor="middle" class="small">Sun</text>
+        </g>
+        <g>
+          <rect x="598" y="18" width="108" height="52" rx="9" fill="#e9efe3" stroke="#9db08e"/>
+          <text x="652" y="39" text-anchor="middle" font-weight="700">kw-compound</text>
+          <text x="652" y="57" text-anchor="middle" class="small">retro &rarr; learnings</text>
+          <circle cx="652" cy="88" r="4" fill="#8a5a2b"/><text x="652" y="110" text-anchor="middle" class="small">Mon+</text>
+        </g>
+      </svg>
+      <figcaption>The kw pipeline <em>is</em> the Wed&rarr;Sat cadence; committed stage outputs are the handoff between days and devices.</figcaption>
+    </figure>
+    <p><strong>(e) Canonical meal cards + actuals retro.</strong> Per-meal cards (<code>meals/&lt;slug&gt;.md</code>: last-cooked, prices paid, variations, verdicts, ingredients) seeded from the 35 real meals + verdicts in zeroclaw-memory, reconciled once against the menu archive. The next-Wednesday kickoff opens with a 10-second actuals retro — infer "confirmed = cooked," ask one cheap override question, append <code>## Actuals</code> to last week's menu. The rotation guard computes from cards, not raw menus, because the menus lie.</p>
+    <p><strong>(f) Price-history almanac + receipt forecast.</strong> Each Wednesday's parsed snapshot is committed (<code>deals/YYYY-MM-DD.json</code> + digest) from week 1 — history not captured is gone. Confirmed menus carry a projected total/savings; the real receipt total closes the loop and kw-compound tracks forecast accuracy.</p>
+    <p><strong>(g) Variation engine with promotion.</strong> Every weekly draft reserves one <strong>variation slot</strong>: a generative riff on a liked meal keyed to what's actually on sale — "Nashville Hot, but with the BOGO chicken thighs." A simple popularity + deal-affinity heuristic picks which meal to riff on. Variations that get cooked <em>and</em> liked are promoted into the canonical meal cards via kw-compound — the meal database grows itself, structurally attacking repetition (the research-identified white space: no existing tool couples real sale data to generative recipe variation). A variation the family keeps rejecting gets a back-off rule.</p>
+    <figure>
+      <svg viewBox="0 0 720 150" role="img" aria-label="Loop: liked meal plus sale item produces a variation slot; cooked and liked variations promote into the canonical meal cards, which feed the next pick.">
+        <rect x="15" y="45" width="150" height="58" rx="10" fill="#e8eef2" stroke="#8fa9ba"/>
+        <text x="90" y="70" text-anchor="middle" font-weight="700">Liked meal</text>
+        <text x="90" y="88" text-anchor="middle" class="small">from meal cards</text>
+        <rect x="205" y="45" width="150" height="58" rx="10" fill="#f3ead9" stroke="#c9a97a"/>
+        <text x="280" y="70" text-anchor="middle" font-weight="700">+ sale item</text>
+        <text x="280" y="88" text-anchor="middle" class="small">from deal board</text>
+        <rect x="395" y="45" width="150" height="58" rx="10" fill="#ffffff" stroke="#c9c2b4"/>
+        <text x="470" y="70" text-anchor="middle" font-weight="700">Variation slot</text>
+        <text x="470" y="88" text-anchor="middle" class="small">in weekly draft</text>
+        <rect x="585" y="45" width="120" height="58" rx="10" fill="#e9efe3" stroke="#9db08e"/>
+        <text x="645" y="70" text-anchor="middle" font-weight="700">Cooked +</text>
+        <text x="645" y="88" text-anchor="middle" font-weight="700">liked?</text>
+        <line x1="165" y1="74" x2="199" y2="74" stroke="#26221c" stroke-width="1.6" marker-end="url(#a3)"/>
+        <line x1="355" y1="74" x2="389" y2="74" stroke="#26221c" stroke-width="1.6" marker-end="url(#a3)"/>
+        <line x1="545" y1="74" x2="579" y2="74" stroke="#26221c" stroke-width="1.6" marker-end="url(#a3)"/>
+        <path d="M 645 103 L 645 130 L 90 130 L 90 109" fill="none" stroke="#44603a" stroke-width="1.6" marker-end="url(#a4)"/>
+        <text x="368" y="124" text-anchor="middle" class="small lbl">promote to canonical cards (kw-compound)</text>
+        <defs>
+          <marker id="a3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#26221c"/></marker>
+          <marker id="a4" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#44603a"/></marker>
+        </defs>
+      </svg>
+      <figcaption>The loop that grows the meal database while fighting repetition — the gap no existing tool fills.</figcaption>
+    </figure>
+    </dd>
+    <dt>Basis</dt>
+    <dd><code>direct:</code> <code>grocery_deals.py:2-7</code> PEP 723 header (shell-only execution); <code>:56-57, :133-135</code> single-slot 6h cache with "flyers cycle Wed/Thu"; <code>menus/README.md</code> "Drafts&hellip; stays in chat — never written here" (the rule deliberately broken); <code>SKILLS.md</code> "Keep durable context here; keep behavior in the skill"; kw-brainstorm SKILL.md:94-110 auto-search + :205-213 Pipeline Mode (verified verbatim); <code>DINNER_LOG.md</code> stalled <code>[Pending User Input]</code> entry; <code>menus/2026-04-12.md</code> false "all matched" claim; 35-meal list from <code>reference/zeroclaw-memory/</code>. <code>external:</code> markdown-in-git agent memory as converging 2026 pattern; Dinner Daily 20–25% savings claim.</dd>
+    <dt>Rationale</dt>
+    <dd>One coherent foundation resolves the packaging question, the iOS story, the multi-day cadence, the kw call-don't-duplicate constraint, the repetition pain (cards + retro), and the compounding flywheel (almanac) — while the staged Phase A/B rollout lets the whole thing be iterated in one repo with Claude Code on iOS before the data home is extracted. It is also the proven-failure fix: data scattering already happened twice, and this time the migration is planned rather than forced.</dd>
+    <dt>Downsides</dt>
+    <dd>Largest single unit — needs to be built in slices (scaffolding &rarr; fetch+commit &rarr; board &rarr; calendar &rarr; cards &rarr; almanac). Phase A mixes data and behavior in one repo temporarily (accepted deliberately; layout must stay migration-ready). Actuals capture design is a response to a real prior stall but unproven. Scheduled-task push on iOS assumed workable — validate early in Phase A.</dd>
+  </dl>
+  <div class="callout good">
+    <p class="eyebrow">Resolved Decisions (User, 2026-07-11)</p>
+    <ol style="margin:.4em 0">
+      <li>Scheduled-task notifications on iOS: assumed available — validate during Phase A.</li>
+      <li>kw skills installed via Claude Desktop &rarr; available across iOS surfaces; no shell-only retrieval blocker expected.</li>
+      <li>Staged rollout: iterate everything inside the plugin repo first (Claude Code on iOS for iterations); abstract the data repo after scaffolding settles, then migrate data and run the plugin against it.</li>
+      <li>Ignore legacy <code>TOOLS.md</code> — all grocery-deals scripts live in the plugin, called by skills.</li>
+      <li><em>Carried to brainstorm:</em> design away the two-repo friction — e.g., the plugin installs from a marketplace so the user only ever touches the data repo; the plugin scaffolds/clones the data repo on first run; or Phase A proves single-repo is fine permanently. Decide the cleanup mechanism, not just the split.</li>
+    </ol>
+  </div>
+</article>
+
+<article class="idea" id="i4">
+  <h3><span style="color:var(--accent-text)">2.</span> MRP shopping list: BOM explosion &rarr; pantry netting &rarr; per-store split</h3>
+  <div class="chiprow">
+    <span class="chip id">IDEA 2</span><span class="chip axis">deal-data-integration</span>
+    <span class="chip conf mid">Confidence 60%</span><span class="chip cx">Complexity High</span>
+  </div>
+  <dl>
+    <dt>Description</dt>
+    <dd>The pipeline currently <em>ends at the menu</em> — no shopping-list artifact exists anywhere in the reference data, despite Sunday shopping being the whole point. Borrow manufacturing MRP: explode the locked menu through per-meal ingredient BOMs (from the meal cards), net against a <code>PANTRY.md</code> ledger, price each remaining line from the deal board, and assign it to Publix or Kroger — splitting the trip only when cross-store savings clear a threshold (default ~$8). The pantry ledger doubles as a <strong>stock-up flagger</strong>: a BOGO on a shelf-stable staple appearing in many BOMs is a buy even if no meal this week uses it, with perishability as the expiry term (the commodity-trader's position, not the shopper's list).</dd>
+    <dt>Basis</dt>
+    <dd><code>direct:</code> hermes SKILL.md's final workflow step is "Write the menu file, <code>memory_store</code> the summary, report the path" — nothing downstream of the menu; <code>_BOGO_RX</code> promo classification at <code>grocery_deals.py:145-168</code> and <code>search_across</code> supply the store-assignment inputs. <code>external:</code> pantry-awareness is the repeatedly-cited gap in mainstream meal apps.</dd>
+    <dt>Rationale</dt>
+    <dd>Attacks the literal Sunday-morning act — standing in the kitchen cross-referencing two flyers — that nothing built so far touches. The menu is intermediate; the list-in-hand at Publix is the deliverable.</dd>
+    <dt>Downsides</dt>
+    <dd>Heaviest dependency chain: needs BOM schema on meal cards (idea 1e) and the deal board (idea 1c) first. Pantry ledgers historically go stale — netting should degrade gracefully when PANTRY.md is untrusted. Ranked last not because it's weak but because the foundation must land first.</dd>
+  </dl>
+</article>
+</section>
+
+<section id="rejection-summary">
+<h2>Rejection Summary</h2>
+<table>
+  <tr><th>#</th><th>Idea</th><th>Reason rejected</th></tr>
+  <tr><td>1</td><td>Former survivors 2 (ranked deal board), 3 (variation engine), 4 (kw calendar), 5 (meal cards + retro), 6 (price almanac) as standalone ideas</td><td>Merged into idea 1 at user direction (2026-07-11) — they are components of one foundation, not competing directions. Raw <code>deals/YYYY-MM-DD.json</code> snapshots are kept alongside the ranked board for reference and cross-reference.</td></tr>
+  <tr><td>2</td><td>Saturday auto-lock via kw-confidence</td><td>Refuted by verification: kw-confidence explicitly bans numeric scoring/ranking and always returns the decision to the user — it cannot be an auto-lock gate. The deadline-<em>nudge</em> aspect survives inside idea 1.</td></tr>
+  <tr><td>3</td><td>Ingredient canonicalization cache (as proposed)</td><td>Basis refuted: cited <code>CLAUDE.md:196-200</code> does not exist (file is 79 lines). The underlying mapping need resurfaces inside idea 2 on honest footing.</td></tr>
+  <tr><td>4</td><td>Menu-engineering quadrants (stars/plowhorses/puzzles/dogs)</td><td>Over-formalized for 4-meal weekly binary data — a restaurant-volume model applied to a family rotation. Kept as a simple heuristic inside idea 3.</td></tr>
+  <tr><td>5</td><td>Family ballot (shareable vote artifact)</td><td>Mechanism overstated — nothing round-trips votes from a shared artifact back into the session. Good v2 candidate once the persistent board exists.</td></tr>
+  <tr><td>6</td><td>Standalone computed rotation guard</td><td>The menu series is unreliable ground truth (2026-04-12 menu claims matches that don't exist) — folded into idea 1e's card-based reconciliation instead.</td></tr>
+  <tr><td>7</td><td>Gated-autonomy synthesis</td><td>Its central component (kw-confidence as autonomy gate) was refuted; remaining pieces live in idea 1d.</td></tr>
+  <tr><td>8</td><td>~14 further raw candidates</td><td>Merged into survivors as noted per idea (e.g., Wednesday auto-kickoff, persistent board, and commit-the-flyer merged into idea 1; flyer health check into idea 2; price forecast into idea 1f; pantry position into idea 4).</td></tr>
+</table>
+<p><em>Verifier note overruled with cause:</em> the verifier reported hermes/openclaw files as non-existent; they exist under <code>reference/hermes-meal-planner/</code> and <code>reference/openclaw-imports/</code> and were quoted by two evidence scouts. Its independent corroborations via <code>reference/meal-planning/</code> stand regardless. Verification spread: 16 sound / 8 weak / 1 refuted across 25 merged candidates.</p>
+</section>
+
+<footer class="composition-signal">Composed 2026-07-11 by ce-ideate (run d2ada37a) from repo grounding, reference/ prior attempts, ../grocery_deals, kw-skill contracts, and external web research. Updated 2026-07-11: ideas 1+4+5+6 merged at user direction; open questions resolved by user.</footer>
+</div>
+</body>
+</html>
