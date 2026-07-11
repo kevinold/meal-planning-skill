@@ -65,12 +65,13 @@ def test_happy_path_writes_snapshot_both_stores(tmp_path):
     res = md.snapshot(tmp_path, today=date(2026, 4, 19), fetcher=fetch)
 
     assert res["suspect"] is False
-    assert res["count"] == 5
+    assert res["count"] == 12  # 6 real Publix + 6 real Kroger records
     out = tmp_path / "deals" / "2026-04-15.json"  # Wednesday-keyed
     assert out.exists()
     payload = json.loads(out.read_text())
-    assert isinstance(payload, list) and len(payload) == 5
-    assert payload[0]["product_name"] == "Boneless Skinless Chicken Thighs"
+    assert isinstance(payload, list) and len(payload) == 12
+    # Publix listed first (config store order); real recorded BOGO record.
+    assert payload[0]["product_name"] == "Smithfield Anytime Favorites Ham Steak"
 
 
 # --- validation gate ------------------------------------------------------

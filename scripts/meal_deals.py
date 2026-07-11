@@ -20,6 +20,8 @@ repo the user runs sessions from (KTD3).
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import sys
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -148,6 +150,254 @@ def snapshot(
 
 
 # ---------------------------------------------------------------------------
+# Data-home scaffolding (U3)
+# ---------------------------------------------------------------------------
+
+DATA_DIRS = ("meals", "menus", "boards", "deals", "docs/knowledge", "plans")
+
+_CONFIG_TEMPLATE = (
+    "# meal-planner data home config\n"
+    "zip: ''            # your ZIP code — set by /meal-planner:init\n"
+    "stores:\n  - publix\n  - kroger\n"
+    "week_anchor: wednesday\n"
+    "variation_slot: true\n"
+)
+
+
+def scaffold(data_home: Path) -> None:
+    """Create the data layout, init a git repo if absent, write a config stub.
+
+    Idempotent: existing dirs and config are left untouched. A data home that
+    is not yet a git repo is initialised so the weekly snapshot/board commits
+    have somewhere to land (R3, R6).
+    """
+    data_home = Path(data_home)
+    for d in DATA_DIRS:
+        (data_home / d).mkdir(parents=True, exist_ok=True)
+    if not (data_home / ".git").exists():
+        try:
+            subprocess.run(
+                ["git", "init", "-q"], cwd=data_home, check=True,
+                capture_output=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            log_warn(f"git init skipped: {exc}")
+    cfg = data_home / "config.yml"
+    if not cfg.exists():
+        cfg.write_text(_CONFIG_TEMPLATE)
+
+
+def log_warn(msg: str) -> None:
+    print(f"WARNING: {msg}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Corpus parsing (U3)
+# ---------------------------------------------------------------------------
+
+def slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return s or "meal"
+
+
+def parse_dishes(text: str) -> list[str]:
+    """Extract the family's liked-meal list from a session-log corpus.
+
+    The user pasted a comma-separated list after "here are a few meals:".
+    Multiple truncated echoes may appear; take the longest (untruncated) one.
+    """
+    candidates = re.findall(r"here are a few meals:\s*(.+)", text)
+    if not candidates:
+        return []
+    best = max(candidates, key=len)
+    dishes, seen = [], set()
+    for part in best.split(","):
+        name = part.strip().rstrip(".").strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            dishes.append(name)
+    return dishes
+
+
+def parse_brands(text: str) -> list[str]:
+    """Extract the tracked-brand watchlist from the corpus.
+
+    Brands appear as bare lines after "keep track of common items and brands",
+    plus later one-off "Also add to it <Brand>" additions.
+    """
+    brands, seen = [], set()
+
+    def add(name: str) -> None:
+        name = name.strip().rstrip(".").strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            brands.append(name)
+
+    capture = False
+    for line in text.splitlines():
+        s = line.strip()
+        if "keep track of common items" in s.lower():
+            capture = True
+            continue
+        if capture:
+            if s.startswith("- **") or s.startswith("#") or s.startswith("**"):
+                capture = False
+            elif s and ":" not in s and "alert" not in s.lower():
+                add(s.lstrip("-* ").strip())
+    for extra in re.findall(r"[Aa]lso add to it ([^\n.]+)", text):
+        add(extra)
+    return brands
+
+
+def parse_preferences(context_text: str | None) -> list[str]:
+    """Extract avoid/limit rules from CONTEXT.md-shaped prose.
+
+    e.g. "avoid ground chicken (max 1/week), avoid mushrooms" -> two rules.
+    """
+    if not context_text:
+        return []
+    rules: list[str] = []
+    m = re.search(r"Preferences:\s*(.+)", context_text)
+    if not m:
+        return rules
+    for clause in _split_top_level(m.group(1)):
+        c = clause.strip().rstrip(".")
+        if re.search(r"\b(avoid|max|no|dislike|never)\b", c, re.I):
+            rules.append(c)
+    return rules
+
+
+def _split_top_level(s: str) -> list[str]:
+    """Split on commas that are not inside parentheses."""
+    parts, depth, buf = [], 0, ""
+    for ch in s:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append(buf)
+            buf = ""
+        else:
+            buf += ch
+    if buf.strip():
+        parts.append(buf)
+    return parts
+
+
+# ---------------------------------------------------------------------------
+# Meal cards (U3)
+# ---------------------------------------------------------------------------
+
+def _card_text(name: str) -> str:
+    fm = {
+        "name": name,
+        "ingredients": [],
+        "brands": [],
+        "last_cooked": None,
+        "times_cooked": 0,
+        "verdicts": [],
+        "variations": [],
+        "prices_paid": [],
+    }
+    body = yaml.safe_dump(fm, sort_keys=False, default_flow_style=False)
+    return f"---\n{body}---\n\n# {name}\n\n_Seeded from meal history. Add ingredients and notes as you cook._\n"
+
+
+def write_card(data_home: Path, name: str) -> bool:
+    """Write a meal card if absent. Returns True when a new card was created."""
+    path = Path(data_home) / "meals" / f"{slug(name)}.md"
+    if path.exists():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_card_text(name))
+    return True
+
+
+def seed(
+    data_home: Path,
+    corpus_texts: Iterable[str],
+    *,
+    context_text: str | None = None,
+) -> dict[str, Any]:
+    """Scaffold the data home and seed meal cards from a corpus (R4, R5).
+
+    Idempotent — existing cards are never overwritten. Preferences and the
+    brand watchlist are merged into config.yml.
+    """
+    data_home = Path(data_home)
+    scaffold(data_home)
+
+    dishes, seen = [], set()
+    brands: list[str] = []
+    for text in corpus_texts:
+        for d in parse_dishes(text):
+            if d.lower() not in seen:
+                seen.add(d.lower())
+                dishes.append(d)
+        for b in parse_brands(text):
+            if b not in brands:
+                brands.append(b)
+
+    written = sum(write_card(data_home, d) for d in dishes)
+    prefs = parse_preferences(context_text)
+    _merge_config(data_home, preferences=prefs, brands=brands)
+
+    return {
+        "cards_written": written,
+        "cards_total": len(list((data_home / "meals").glob("*.md"))),
+        "brands": brands,
+        "preferences": prefs,
+    }
+
+
+def _merge_config(data_home: Path, **updates: Any) -> None:
+    path = Path(data_home) / "config.yml"
+    data = yaml.safe_load(path.read_text()) if path.exists() else {}
+    data = data or {}
+    for key, val in updates.items():
+        if val:
+            data[key] = val
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+
+def reconcile_menus(data_home: Path) -> dict[str, Any]:
+    """Cross-check menu-history dishes against meal cards (R13 groundwork).
+
+    Never fabricates cards — a menu naming a dish with no card is reported as
+    unmatched, not silently created. Defends against dirty menu data (a menu
+    claiming matches that don't exist).
+    """
+    data_home = Path(data_home)
+    have = {p.stem for p in (data_home / "meals").glob("*.md")}
+    unmatched: list[str] = []
+    for menu in sorted((data_home / "menus").glob("*.md")):
+        for dish in _menu_dinners(menu.read_text()):
+            if slug(dish) not in have and dish not in unmatched:
+                unmatched.append(dish)
+    return {"unmatched": unmatched}
+
+
+def _menu_dinners(text: str) -> list[str]:
+    """Parse dinner names from a hermes-shape menu file's ## Dinners section."""
+    dinners, in_section = [], False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.lower().startswith("## dinner"):
+            in_section = True
+            continue
+        if in_section:
+            if s.startswith("## "):
+                break
+            if s.startswith("- "):
+                # strip trailing parenthetical annotations (sides, sale notes)
+                name = re.sub(r"\s*\(.*", "", s[2:]).strip()
+                if name:
+                    dinners.append(name)
+    return dinners
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -158,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("snapshot", help="fetch + validate + write this week's snapshot")
     sp.add_argument("--data-home", default=".")
+    si = sub.add_parser("scaffold", help="create the data-home layout")
+    si.add_argument("--data-home", default=".")
     args = p.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -165,6 +417,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2))
         if res["suspect"]:
             print(f"WARNING: {res['reason']}", file=sys.stderr)
+    elif args.cmd == "scaffold":
+        scaffold(Path(args.data_home))
+        print(f"scaffolded {args.data_home}")
     return 0
 
 
