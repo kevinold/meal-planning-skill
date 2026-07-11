@@ -26,8 +26,10 @@ def _menus(data_home):
 
 def test_rotation_excludes_recently_cooked_from_menu_series(tmp_path):
     _menus(tmp_path)
-    md.write_card(tmp_path, "Creamy Garlic Pork Chops")  # in the 2026-04-19 menu
-    md.write_card(tmp_path, "Beef Tacos")                # only in 2026-04-12 menu
+    md.write_roster(tmp_path, "MEALS.md",
+                    ["Creamy Garlic Pork Chops",  # in the 2026-04-19 menu
+                     "Beef Tacos"],               # only in 2026-04-12 menu
+                    title="Meals")
 
     # window of 1 week, evaluated 2026-04-24:
     #   2026-04-19 is 5 days back (recent) -> pork chops excluded
@@ -39,7 +41,7 @@ def test_rotation_excludes_recently_cooked_from_menu_series(tmp_path):
 
 def test_rotation_all_eligible_when_no_history(tmp_path):
     (tmp_path / "menus").mkdir(parents=True)
-    md.write_card(tmp_path, "Beef Tacos")
+    md.write_roster(tmp_path, "MEALS.md", ["Beef Tacos"], title="Meals")
     guard = md.rotation_guard(tmp_path, today=WED, weeks=3)
     assert guard["excluded"] == []
     assert "Beef Tacos" in guard["eligible"]

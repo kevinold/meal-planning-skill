@@ -29,31 +29,40 @@ plugin install directory.
    shop — default `publix` and `kroger`, the only two the fetcher supports. Write
    the values into `config.yml`.
 
-3. **Seed meal cards.** Ask how they want to start:
-   - **From a corpus** — if the user has prior meal-history notes, session logs, or
-     a list of meals they like, seed cards from it. Load the seeder and call
-     `meal_deals.seed(data_home, [corpus_text], context_text=preferences_text)`,
-     or run it via a short inline `uv run` python invocation. It parses the liked
-     dishes, the tracked-brand watchlist, and avoid/limit preference rules, writes
-     one `meals/<slug>.md` card per dish (never overwriting), and merges brands +
-     preferences into `config.yml`.
-   - **Interview** — if they have no corpus, ask for 5–15 meals the family likes
-     and any hard preferences (dislikes, per-week limits). Write a card per meal
-     with `write_card`, and record preferences in `config.yml`.
-   - **Empty** — scaffold only; cards accrue as they plan.
+3. **Seed the canonical rosters — `MEALS.md` and `SIDES.md`.** These are the
+   source of truth: one meal (or side) per line. Ask how they want to start:
+   - **From a corpus** — if the user has prior meal-history notes, session logs,
+     or a list of meals they like, seed from it:
+     `meal_deals.seed(data_home, [corpus_text], context_text=preferences_text,
+     sides=sides_text, extra_meals=other_meals_text)`. It parses the liked
+     dishes into `MEALS.md`, writes `SIDES.md`, folds in the tracked-brand
+     watchlist and avoid/limit preference rules to `config.yml`. Pass every meal
+     source you have (multiple session logs, a hermes/openclaw `MEALS.md`) so the
+     roster is the **full union**, not a subset.
+   - **Interview** — no corpus: ask for the meals the family likes and their go-to
+     sides, then `meal_deals.write_roster(data_home, "MEALS.md", names,
+     title="Meals")` (and `SIDES.md`). Record preferences in `config.yml`.
+   - **Empty** — scaffold only; the rosters fill in as they plan.
+
+   **Cards stay lazy.** Do not write a `meals/<slug>.md` card per dish — that's
+   the limiting dump this design replaces. A card is born the first time a meal
+   is actually cooked (the retro does this), and holds its ingredients, cook
+   history, and verdicts from then on. The roster answers "what can we make";
+   cards answer "what does this specific meal need / how has it gone".
 
 4. **Reconcile any existing menus.** If `menus/` already has files, run
-   `meal_deals.reconcile_menus(data_home)` and report any dinners that have no
-   matching card — never fabricate cards for them; offer to add cards explicitly.
+   `meal_deals.reconcile_menus(data_home)` and report any dinners not in the
+   roster — never fabricate entries; offer to add them to `MEALS.md` explicitly.
 
-5. **Confirm.** Report card count, ZIP, stores, and preference rules captured, and
-   point the user at `/meal-planner:week` to plan the week.
+5. **Confirm.** Report roster size (meals + sides), ZIP, stores, and preference
+   rules captured, and point the user at `/meal-planner:week`.
 
 ## Notes
 
-- Meal cards carry YAML frontmatter (`name`, `ingredients`, `brands`,
-  `last_cooked`, `times_cooked`, `verdicts`, `variations`, `prices_paid`) plus a
-  prose body. Ingredients start empty and fill in as the user cooks and as the
-  weekly flow learns.
+- `MEALS.md` / `SIDES.md` are plain one-per-line rosters. Users can hand-edit
+  them; a re-seed merges without dropping manual additions or duplicating.
+- Meal cards (lazy) carry YAML frontmatter (`name`, `ingredients`, `brands`,
+  `last_cooked`, `times_cooked`, `verdicts`, `variations`, `prices_paid`). They
+  accrue from cooking, not from onboarding.
 - Preference rules (e.g. "avoid ground chicken (max 1/week)") drive the rotation
   guard and drafting in `/meal-planner:week`.

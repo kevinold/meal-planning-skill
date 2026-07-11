@@ -331,16 +331,62 @@ def write_card(data_home: Path, name: str) -> bool:
     return True
 
 
+# ---------------------------------------------------------------------------
+# Canonical rosters: MEALS.md + SIDES.md (one name per line)
+# ---------------------------------------------------------------------------
+
+def load_roster(data_home: Path, fname: str) -> list[str]:
+    """Read a one-per-line roster (``MEALS.md`` / ``SIDES.md``) into a list.
+
+    Tolerant of ``- item`` bullets, a ``# Title`` header, and ``_italic_``
+    helper lines — those are skipped; everything else is a name.
+    """
+    path = Path(data_home) / fname
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith("_"):
+            continue
+        out.append(s[2:].strip() if s.startswith("- ") else s)
+    return [n for n in out if n]
+
+
+def write_roster(data_home: Path, fname: str, names: Iterable[str], *,
+                 title: str) -> list[str]:
+    """Merge ``names`` into a roster file, preserving existing order + manual
+    additions, deduped case-insensitively. Returns the merged list."""
+    merged = load_roster(data_home, fname)
+    seen = {n.lower() for n in merged}
+    for n in names:
+        n = (n or "").strip()
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            merged.append(n)
+    body = "\n".join(f"- {n}" for n in merged)
+    (Path(data_home) / fname).write_text(f"# {title}\n\n{body}\n")
+    return merged
+
+
 def seed(
     data_home: Path,
     corpus_texts: Iterable[str],
     *,
     context_text: str | None = None,
+    sides: str | Iterable[str] | None = None,
+    extra_meals: str | Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Scaffold the data home and seed meal cards from a corpus (R4, R5).
+    """Scaffold the data home and seed the canonical rosters (R4, R5).
 
-    Idempotent — existing cards are never overwritten. Preferences and the
-    brand watchlist are merged into config.yml.
+    Writes ``MEALS.md`` (the liked-meal roster, one per line) from the corpus
+    plus any ``extra_meals``, and ``SIDES.md`` from ``sides``. Cards are **not**
+    dumped per dish — they stay lazy, born when a meal is first cooked. Merges
+    preferences + brand watchlist into config.yml. Idempotent; manual roster
+    edits survive a re-seed.
+
+    ``sides``/``extra_meals`` accept a roster string (a MEALS.md/SIDES.md blob)
+    or an explicit list.
     """
     data_home = Path(data_home)
     scaffold(data_home)
@@ -355,17 +401,31 @@ def seed(
         for b in parse_brands(text):
             if b not in brands:
                 brands.append(b)
+    dishes += [m for m in _as_names(extra_meals) if m.lower() not in seen
+               and not seen.add(m.lower())]
 
-    written = sum(write_card(data_home, d) for d in dishes)
+    meals = write_roster(data_home, "MEALS.md", dishes, title="Meals")
+    side_names = write_roster(data_home, "SIDES.md", _as_names(sides), title="Sides")
     prefs = parse_preferences(context_text)
     _merge_config(data_home, preferences=prefs, brands=brands)
 
-    return {
-        "cards_written": written,
-        "cards_total": len(list((data_home / "meals").glob("*.md"))),
-        "brands": brands,
-        "preferences": prefs,
-    }
+    return {"meals": len(meals), "sides": len(side_names),
+            "brands": brands, "preferences": prefs}
+
+
+def _as_names(src: str | Iterable[str] | None) -> list[str]:
+    """Accept a roster blob (parse its lines) or an explicit list of names."""
+    if not src:
+        return []
+    if isinstance(src, str):
+        out = []
+        for line in src.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or s.startswith("_"):
+                continue
+            out.append(s[2:].strip() if s.startswith("- ") else s)
+        return [n for n in out if n]
+    return [str(n).strip() for n in src if str(n).strip()]
 
 
 def _merge_config(data_home: Path, **updates: Any) -> None:
@@ -379,14 +439,14 @@ def _merge_config(data_home: Path, **updates: Any) -> None:
 
 
 def reconcile_menus(data_home: Path) -> dict[str, Any]:
-    """Cross-check menu-history dishes against meal cards (R13 groundwork).
+    """Cross-check menu-history dishes against the MEALS.md roster (R13).
 
-    Never fabricates cards — a menu naming a dish with no card is reported as
-    unmatched, not silently created. Defends against dirty menu data (a menu
-    claiming matches that don't exist).
+    Never fabricates entries — a menu naming a dish not in the roster is
+    reported as unmatched, not silently added. Defends against dirty menu data
+    (a menu claiming matches that don't exist).
     """
     data_home = Path(data_home)
-    have = {p.stem for p in (data_home / "meals").glob("*.md")}
+    have = {slug(m) for m in load_roster(data_home, "MEALS.md")}
     unmatched: list[str] = []
     for menu in sorted((data_home / "menus").glob("*.md")):
         for dish in _menu_dinners(menu.read_text()):
@@ -596,23 +656,14 @@ def rotation_guard(data_home: Path, *, today: date,
     data_home = Path(data_home)
     cooked = menu_last_cooked(data_home)
     eligible, excluded = [], []
-    for card in sorted((data_home / "meals").glob("*.md")):
-        name = _card_name(card)
-        last = cooked.get(card.stem)
+    for name in load_roster(data_home, "MEALS.md"):
+        last = cooked.get(slug(name))
         if last is not None and (today - last).days < weeks * 7:
             excluded.append(name)
         else:
             eligible.append(name)
     return {"eligible": eligible, "excluded": excluded,
             "last_cooked": {k: v.isoformat() for k, v in cooked.items()}}
-
-
-def _card_name(card: Path) -> str:
-    try:
-        _, fm, _ = card.read_text().split("---", 2)
-        return (yaml.safe_load(fm) or {}).get("name") or card.stem
-    except ValueError:
-        return card.stem
 
 
 def week_state(data_home: Path, *, today: date | None = None) -> str:
@@ -895,6 +946,7 @@ def record_actuals(data_home: Path, menu_date: str, *,
             was_skipped.append(clean)
         else:
             cooked.append(clean)
+            write_card(data_home, clean)  # lazy card born on first cook
             update_card(data_home, clean, cooked_on=menu_date)
 
     lines = ["", "## Actuals", ""]

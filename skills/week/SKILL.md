@@ -41,9 +41,11 @@ automatically. Never invent a match you're unsure of — leave it unmatched.
 
 ## 3. Rotation guard + drafting context
 
-Call `meal_deals.rotation_guard(".", today=...)`. Draft from **eligible** meals;
-treat **excluded** (cooked within the rotation window) as off unless the user
-asks. Also load `config.yml` preferences (e.g. "avoid ground chicken
+Call `meal_deals.rotation_guard(".", today=...)`. It reads the canonical
+`MEALS.md` roster and splits it into **eligible** vs **excluded** (cooked within
+the rotation window). Draft from eligible; treat excluded as off unless the user
+asks. Load `SIDES.md` (`meal_deals.load_roster(".", "SIDES.md")`) for the sides
+to pair inline, and `config.yml` preferences (e.g. "avoid ground chicken
 (max 1/week)") and honor them.
 
 Each option gets exactly **one variation slot**: a "liked meal × sale item"
