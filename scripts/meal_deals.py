@@ -635,14 +635,21 @@ def _config_anchor(data_home: Path) -> str:
 # The persisted option board — hermes A/B/C grammar written to disk (R6, the
 # deliberate rule-break that lets Wed->Sat multi-device convergence work).
 
-def render_board(anchor: date, options: dict[str, dict[str, Any]]) -> str:
+def render_board(anchor: date, options: dict[str, dict[str, Any]],
+                 *, notes: str | None = None) -> str:
     lines = [f"# Options — week of {anchor.isoformat()}", "",
              "_Draft — nothing is the menu until locked in via "
              "/meal-planner:confirm._", ""]
+    if notes:
+        lines += [f"> {notes}", ""]
     for letter in sorted(options):
         opt = options[letter]
         ver = opt.get("version", 1)
-        head = f"## Option {letter}" + (f" (v{ver})" if ver > 1 else "")
+        head = f"## Option {letter}"
+        if opt.get("title"):
+            head += f" — {opt['title']}"
+        if ver > 1:
+            head += f" (v{ver})"
         lines += [head]
         for slot in opt.get("slots", []):
             mark = "🔒 " if slot.get("locked") else ""
@@ -654,19 +661,22 @@ def render_board(anchor: date, options: dict[str, dict[str, Any]]) -> str:
 
 
 _SLOT_RE = re.compile(r"^(\d+)\.\s*(🔒\s*)?(.+)$")
-_OPT_RE = re.compile(r"^## Option ([A-Z])(?:\s*\(v(\d+)\))?\s*$")
+# Header: "## Option A", "## Option A — Grill week", "## Option C — Value mix (Kroger-heavy) (v2)".
+# Version is the trailing (vN); the title is everything between the dash and it.
+_OPT_RE = re.compile(r"^## Option ([A-Z])(?:\s*[—-]\s*(.*?))?(?:\s*\(v(\d+)\))?\s*$")
 
 
 def parse_board(text: str) -> dict[str, dict[str, Any]]:
-    """Inverse of ``render_board`` — locks and versions survive the round-trip."""
+    """Inverse of ``render_board`` — locks, versions, titles survive the round-trip."""
     options: dict[str, dict[str, Any]] = {}
     current: dict[str, Any] | None = None
     for line in text.splitlines():
         s = line.strip()
         mo = _OPT_RE.match(s)
         if mo:
-            current = {"version": int(mo.group(2) or 1), "slots": [],
-                       "variation": None}
+            title = (mo.group(2) or "").strip() or None
+            current = {"version": int(mo.group(3) or 1), "title": title,
+                       "slots": [], "variation": None}
             options[mo.group(1)] = current
             continue
         if current is None:
@@ -682,6 +692,12 @@ def parse_board(text: str) -> dict[str, dict[str, Any]]:
                 "name": ms.group(3).strip(),
             })
     return options
+
+
+def board_notes(text: str) -> str | None:
+    """The board's BOGO-hits summary line (the ``> ...`` blockquote), if any."""
+    m = re.search(r"^> (.+)$", text, re.M)
+    return m.group(1).strip() if m else None
 
 
 # ---------------------------------------------------------------------------
@@ -772,6 +788,8 @@ def confirm_menu(data_home: Path, letter: str, *,
     out = data_home / "menus" / f"{anchor.isoformat()}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(_render_menu(anchor, letter, dinners, shop))
+    if _almanac_path(data_home, anchor.isoformat()).exists():
+        record_almanac_outcome(data_home, anchor.isoformat(), confirmed=letter)
     return {"path": str(out), "date": anchor.isoformat(),
             "dinners": dinners, "shopping": shop}
 
@@ -907,12 +925,133 @@ def record_actuals(data_home: Path, menu_date: str, *,
             lines.append(
                 f"- Forecast was ${forecast:.2f}; delta ${receipt_total - forecast:+.2f}")
     menu.write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
+    if _almanac_path(data_home, menu_date).exists():
+        record_almanac_outcome(data_home, menu_date,
+                               cooked=len(cooked), receipt_total=receipt_total)
     return {"already_closed": False, "cooked": cooked, "skipped": was_skipped}
 
 
 def _menu_forecast_total(text: str) -> float | None:
     m = re.search(r"Projected total:\s*\$([\d.]+)", text)
     return float(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------------------
+# Option almanac — date-keyed memory of offered/chosen/dropped (followup)
+# ---------------------------------------------------------------------------
+
+ALMANAC_DIR = "docs/knowledge/almanac"
+
+
+def _almanac_path(data_home: Path, board_date: str) -> Path:
+    return Path(data_home) / ALMANAC_DIR / f"{board_date}.md"
+
+
+def _section_body(text: str, header: str) -> str:
+    """Body between ``## header`` and the next ``## `` (or EOF), stripped."""
+    m = re.search(rf"^## {re.escape(header)}\s*\n(.*?)(?=^## |\Z)",
+                  text, re.M | re.S)
+    return m.group(1).strip("\n") if m else ""
+
+
+def _replace_section(path: Path, header: str, new_body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = path.read_text() if path.exists() else f"# Almanac\n\n## {header}\n\n"
+    pat = re.compile(rf"(^## {re.escape(header)}\s*\n)(.*?)(?=^## |\Z)",
+                     re.M | re.S)
+    body = new_body.strip("\n")
+    if pat.search(text):
+        text = pat.sub(lambda m: m.group(1) + "\n" + body + "\n\n", text)
+    else:
+        text = text.rstrip("\n") + f"\n\n## {header}\n\n{body}\n"
+    text = re.sub(r"\n{3,}", "\n\n", text)  # collapse stray blank runs
+    path.write_text(text)
+
+
+def write_almanac(data_home: Path, board_date: str) -> str:
+    """Write/refresh this week's almanac entry from its board file.
+
+    Regenerates ``## Offered`` (options + titles + slots) and ``## Deals cited``
+    (the board's BOGO-hits note) while **preserving** any ``## Outcome`` and
+    ``## Dropped`` already recorded — so re-drafting never loses the outcome.
+    """
+    board = Path(data_home) / "boards" / f"{board_date}.md"
+    btext = board.read_text()
+    options = parse_board(btext)
+    notes = board_notes(btext)
+
+    path = _almanac_path(data_home, board_date)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prior = path.read_text() if path.exists() else ""
+    outcome = _section_body(prior, "Outcome") or "_(pending)_"
+    dropped = _section_body(prior, "Dropped")
+
+    lines = [f"# Almanac — week of {board_date}", "", "## Offered", ""]
+    for letter in sorted(options):
+        opt = options[letter]
+        title = f" — {opt['title']}" if opt.get("title") else ""
+        lines.append(f"### Option {letter}{title}")
+        for slot in opt.get("slots", []):
+            mark = "🔒 " if slot.get("locked") else ""
+            lines.append(f"{slot['n']}. {mark}{slot['name']}")
+        if opt.get("variation"):
+            lines.append(f"✨ Variation: {opt['variation']}")
+        lines.append("")
+    lines += ["## Deals cited", "", notes or "_none recorded_", ""]
+    lines += ["## Outcome", "", outcome, ""]
+    lines += ["## Dropped", "", dropped]
+    path.write_text("\n".join(lines).rstrip("\n") + "\n")
+    return str(path)
+
+
+def record_almanac_outcome(data_home: Path, board_date: str, *,
+                           confirmed: str | None = None,
+                           cooked: int | None = None,
+                           receipt_total: float | None = None) -> None:
+    """Merge into this week's ``## Outcome`` — confirmed option, cooks, receipt.
+
+    Retro (cooked/receipt) runs after confirm (confirmed letter), so unspecified
+    fields are recovered from the existing line rather than overwritten.
+    """
+    path = _almanac_path(data_home, board_date)
+    prior = _section_body(path.read_text(), "Outcome") if path.exists() else ""
+    if confirmed is None:
+        m = re.search(r"Confirmed: (\S+)", prior)
+        confirmed = m.group(1) if m else None
+    parts = []
+    if confirmed:
+        parts.append(f"Confirmed: {confirmed}")
+    if cooked is not None:
+        parts.append(f"cooked {cooked}")
+    if receipt_total is not None:
+        parts.append(f"receipt ${receipt_total:.2f}")
+    _replace_section(path, "Outcome", " — ".join(parts) or "_(pending)_")
+
+
+def record_almanac_dropped(data_home: Path, board_date: str, note: str) -> None:
+    """Append a dropped/'not again' note to this week's ``## Dropped``."""
+    path = _almanac_path(data_home, board_date)
+    cur = _section_body(path.read_text(), "Dropped") if path.exists() else ""
+    new = (cur + "\n" if cur else "") + f"- {note}"
+    _replace_section(path, "Dropped", new)
+
+
+def recent_almanac(data_home: Path, *, today: date, n: int = 4) -> list[dict[str, str]]:
+    """Last ``n`` PAST almanac entries (newest first) for drafting recall."""
+    d = Path(data_home) / ALMANAC_DIR
+    if not d.exists():
+        return []
+    anchor = week_anchor(today, _config_anchor(data_home))
+    entries = []
+    for f in d.glob("*.md"):
+        try:
+            fd = date.fromisoformat(f.stem[:10])
+        except ValueError:
+            continue
+        if fd < anchor:
+            entries.append((fd, f))
+    entries.sort(key=lambda t: t[0], reverse=True)
+    return [{"date": fd.isoformat(), "text": f.read_text()} for fd, f in entries[:n]]
 
 
 # ---------------------------------------------------------------------------
