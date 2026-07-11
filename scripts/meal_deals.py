@@ -685,6 +685,121 @@ def parse_board(text: str) -> dict[str, dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Confirm: menu, shopping list, forecast (U6)
+# ---------------------------------------------------------------------------
+
+def _price(deal: dict[str, Any]) -> float | None:
+    sp = deal.get("sale_price")
+    if sp is not None:
+        return float(sp)
+    rp = deal.get("regular_price")
+    return float(rp) if rp is not None else None
+
+
+def _strip_sides(name: str) -> str:
+    return re.sub(r"\s*\(.*", "", name).strip()
+
+
+def plan_shopping(data_home: Path, dinners: Iterable[str], *,
+                  today: date) -> dict[str, Any]:
+    """Per-store shopping list + receipt forecast for the chosen dinners.
+
+    Pulls this week's snapshot deals that unlock a chosen dinner, picks the
+    cheaper store per ingredient, groups by store, and forecasts total/savings
+    from the Deal price fields (R11, R14).
+    """
+    data_home = Path(data_home)
+    anchor = week_anchor(today, _config_anchor(data_home))
+    snap = data_home / "deals" / f"{anchor.isoformat()}.json"
+    deals = json.loads(snap.read_text()) if snap.exists() else []
+    imap = load_ingredients_map(data_home)
+    meals = _meal_index(data_home)
+    want = {slug(_strip_sides(d)) for d in dinners}
+
+    best: dict[str, dict[str, Any]] = {}  # ingredient -> cheapest chosen item
+    for deal in deals:
+        name = (deal.get("product_name") or "").strip()
+        ings = {ing for kw, ing in imap.items() if kw in name.lower()}
+        if not ings:
+            continue
+        unlocked = {slug(m["name"]) for m in meals if ings & m["ingredients"]}
+        if not (unlocked & want):
+            continue
+        price = _price(deal)
+        store = (deal.get("retailer") or "").lower() or "unknown"
+        for ing in ings:
+            item = {"ingredient": ing, "product_name": name, "store": store,
+                    "price": price, "savings": _savings(deal)}
+            cur = best.get(ing)
+            if cur is None or (price is not None and
+                               (cur["price"] is None or price < cur["price"])):
+                best[ing] = item
+
+    items = list(best.values())
+    by_store: dict[str, list[dict[str, Any]]] = {}
+    for it in items:
+        by_store.setdefault(it["store"], []).append(it)
+    total = round(sum(i["price"] for i in items if i["price"] is not None), 2)
+    savings = round(sum(i["savings"] for i in items if i["savings"] is not None), 2)
+    return {"by_store": by_store, "items": items,
+            "forecast": {"total": total, "savings": savings}}
+
+
+def confirm_menu(data_home: Path, letter: str, *,
+                 today: date | None = None) -> dict[str, Any]:
+    """Graduate a fully-locked option into ``menus/YYYY-MM-DD.md`` (R11, R14).
+
+    Refuses (ValueError) if any slot in the option is still unlocked — the
+    explicit-confirm rule enforced in code so the skill can't skip it.
+    """
+    data_home = Path(data_home)
+    today = today or date.today()
+    anchor = week_anchor(today, _config_anchor(data_home))
+    board = data_home / "boards" / f"{anchor.isoformat()}.md"
+    if not board.exists():
+        raise ValueError(f"no option board for the week of {anchor.isoformat()}")
+    opt = parse_board(board.read_text()).get(letter)
+    if opt is None:
+        raise ValueError(f"no Option {letter} on this week's board")
+    open_slots = [s for s in opt["slots"] if not s["locked"]]
+    if open_slots:
+        addrs = ", ".join(f"{letter}{s['n']}" for s in open_slots)
+        raise ValueError(f"Option {letter} has unlocked slots ({addrs}); "
+                         "lock them before confirming")
+
+    dinners = [s["name"] for s in opt["slots"]]
+    shop = plan_shopping(data_home, dinners, today=today)
+    out = data_home / "menus" / f"{anchor.isoformat()}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(_render_menu(anchor, letter, dinners, shop))
+    return {"path": str(out), "date": anchor.isoformat(),
+            "dinners": dinners, "shopping": shop}
+
+
+def _render_menu(anchor: date, letter: str, dinners: list[str],
+                 shop: dict[str, Any]) -> str:
+    lines = [f"# Week of {anchor.isoformat()} (Wed–Tue)", "", "## Dinners", ""]
+    lines += [f"- {d}" for d in dinners]
+    lines += ["", "## Shopping", ""]
+    if shop["by_store"]:
+        for store in sorted(shop["by_store"]):
+            lines.append(f"### {store.capitalize()}")
+            for it in shop["by_store"][store]:
+                price = f" (${it['price']:.2f})" if it["price"] is not None else ""
+                lines.append(f"- {it['product_name']} — {it['ingredient']}{price}")
+            lines.append("")
+    else:
+        lines += ["_No mapped sale items for these dinners._", ""]
+    f = shop["forecast"]
+    lines += ["## Forecast", "",
+              f"- Projected total: ${f['total']:.2f}",
+              f"- Projected savings: ${f['savings']:.2f}", "",
+              "## Notes", "",
+              f"- Confirmed from Option {letter}."]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -699,6 +814,9 @@ def main(argv: list[str] | None = None) -> int:
     si.add_argument("--data-home", default=".")
     sb = sub.add_parser("board", help="rank this week's snapshot into a board")
     sb.add_argument("--data-home", default=".")
+    sc = sub.add_parser("confirm", help="graduate a locked option into a menu")
+    sc.add_argument("letter", help="option letter to confirm, e.g. A")
+    sc.add_argument("--data-home", default=".")
     args = p.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -713,6 +831,15 @@ def main(argv: list[str] | None = None) -> int:
         res = build_board(Path(args.data_home))
         print(json.dumps({k: res[k] for k in ("path", "date")}, indent=2))
         print(f"{len(res['ranked'])} ranked, {len(res['needs_matching'])} need matching")
+    elif args.cmd == "confirm":
+        try:
+            res = confirm_menu(Path(args.data_home), args.letter.upper())
+        except ValueError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 1
+        f = res["shopping"]["forecast"]
+        print(f"wrote {res['path']} — {len(res['dinners'])} dinners, "
+              f"forecast ${f['total']:.2f} (save ${f['savings']:.2f})")
     return 0
 
 
