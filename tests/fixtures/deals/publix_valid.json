@@ -1,0 +1,26 @@
+[
+  {
+    "retailer": "Publix", "store_id": "1234",
+    "product_name": "Boneless Skinless Chicken Thighs", "brand": "Publix", "size": "per lb",
+    "regular_price": 5.99, "sale_price": 2.99, "savings": 3.0,
+    "promo_type": "bogo", "promo_text": "Buy One Get One Free",
+    "valid_from": "2026-04-15", "valid_to": "2026-04-21",
+    "image_url": null, "source_id": "p-001"
+  },
+  {
+    "retailer": "Publix", "store_id": "1234",
+    "product_name": "Barilla Tortellini", "brand": "Barilla", "size": "9 oz",
+    "regular_price": 3.99, "sale_price": 2.50, "savings": 1.49,
+    "promo_type": "sale", "promo_text": "Sale",
+    "valid_from": "2026-04-15", "valid_to": "2026-04-21",
+    "image_url": null, "source_id": "p-002"
+  },
+  {
+    "retailer": "Publix", "store_id": "1234",
+    "product_name": "Old El Paso Taco Kit", "brand": "Old El Paso", "size": "12.5 oz",
+    "regular_price": 4.50, "sale_price": 2.25, "savings": 2.25,
+    "promo_type": "bogo", "promo_text": "Buy One Get One Free",
+    "valid_from": "2026-04-15", "valid_to": "2026-04-18",
+    "image_url": null, "source_id": "p-003"
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "retailer": "Kroger", "store_id": "5678",
+    "product_name": "Ground Beef 80/20", "brand": "Kroger", "size": "per lb",
+    "regular_price": 5.49, "sale_price": 3.99, "savings": 1.5,
+    "promo_type": "amount_off", "promo_text": "Save $1.50",
+    "valid_from": "2026-04-15", "valid_to": "2026-04-21",
+    "image_url": null, "source_id": "k-001"
+  },
+  {
+    "retailer": "Kroger", "store_id": "5678",
+    "product_name": "Johnsonville Smoked Sausage", "brand": "Johnsonville", "size": "14 oz",
+    "regular_price": 4.99, "sale_price": 3.33, "savings": 1.66,
+    "promo_type": "multi_buy", "promo_text": "3 for $10",
+    "valid_from": "2026-04-15", "valid_to": "2026-04-21",
+    "image_url": null, "source_id": "k-002"
+  }
+]
