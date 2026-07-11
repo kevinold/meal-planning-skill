@@ -43,19 +43,42 @@ automatically. Never invent a match you're unsure of — leave it unmatched.
 
 Call `meal_deals.rotation_guard(".", today=...)`. It reads the canonical
 `MEALS.md` roster and splits it into **eligible** vs **excluded** (cooked within
-the rotation window). Draft from eligible; treat excluded as off unless the user
-asks. Load `SIDES.md` (`meal_deals.load_roster(".", "SIDES.md")`) for the sides
-to pair inline, and `config.yml` preferences (e.g. "avoid ground chicken
-(max 1/week)") and honor them.
+the rotation window — recency comes from actuals, so a *skipped* meal stays
+eligible). Draft from eligible; treat excluded as off unless the user asks. Load
+`SIDES.md` (`meal_deals.load_roster(".", "SIDES.md")`) for sides, and `config.yml`
+preferences (e.g. "avoid ground chicken (max 1/week)") and honor them.
+
+**Variety is the job — deals are a constraint, not the goal.** The failure mode
+is chasing the week's BOGO into a monotone option (all-pork week, all-chicken
+week) and recycling the same dozen meals while two-thirds of the roster goes
+stale. Guard against it with two signals:
+
+- **Coverage** — `meal_deals.coverage(".", today=..., n=8)` returns the most
+  neglected meals (never-cooked first, then longest-since). **Seed each option
+  with at least one or two of these**, even when they aren't on sale, so idle
+  roster meals resurface. `meal_deals.meal_stats(".", today=...)` gives per-meal
+  protein + weeks-since if you want the full picture.
+- **Protein spread** — no single option should lean on one protein for 3+ of its
+  4 dinners (check `meal_protein` / the `protein` field from `meal_stats`), and
+  across the week aim for a spread (e.g. one beef, one chicken, one pork/turkey,
+  one pasta/veg-forward). If the sale pushes everything one direction, say so and
+  deliberately diversify rather than offering a same-protein sweep.
 
 **Read the recent almanac** with `meal_deals.recent_almanac(".", today=...)` —
-the last few weeks' `Offered` / `Outcome` / `Dropped` entries. Use it to reason
-across weeks: don't re-offer something confirmed <2 weeks ago, honor recent
-`Dropped` notes ("not pasta again"), and call out a dish you keep offering that
-never gets picked. This is how a plan a week or two later stays coherent.
+last weeks' `Offered` / `Outcome` / `Dropped`. Don't re-offer something confirmed
+<2 weeks ago; honor `Dropped` notes; and if last week was heavy on one protein,
+lean the other way this week.
 
-Each option gets exactly **one variation slot**: a "liked meal × sale item"
-twist (e.g. Beef Tacos → Chicken Nachos using the BOGO chicken).
+Each option **may** include **one optional variation slot** — a genuine twist on
+a liked meal the family would be excited about (Beef Tacos → Beef Nachos). Skip
+it rather than bolting a sale item onto a meal that doesn't call for it; a
+deal-compliance "twist" is worse than none.
+
+**Dinners come from the roster, not the flyer.** Only propose meals on
+`MEALS.md`. If a strong BOGO has no matching roster meal (e.g. turkey burgers,
+ham steak), don't invent a dinner around it — either skip it or **offer to add a
+new meal to `MEALS.md`** (`meal_deals.write_roster`), confirming with the user
+first. The flyer suggests which roster meals to favor; it never defines them.
 
 ## 4. Draft options with the lock grammar
 

@@ -631,19 +631,84 @@ def _render_board(anchor: date, ranked: list[dict[str, Any]],
 # Weekly driver: rotation guard, option board, week detection (U5)
 # ---------------------------------------------------------------------------
 
-def menu_last_cooked(data_home: Path) -> dict[str, date]:
-    """Map meal-slug -> most recent menu date it appears in (menus/ series)."""
-    out: dict[str, date] = {}
+def _cook_history(data_home: Path) -> dict[str, list[date]]:
+    """Map meal-slug -> the dates it was actually cooked.
+
+    Recency comes from each menu's ``## Actuals`` (``- Cooked: X``) when the
+    retro has run — so a *skipped* dinner does not count. Before the retro a
+    menu has no actuals, so its planned dinners are assumed cooked until the
+    retro corrects them.
+    """
+    hist: dict[str, list[date]] = {}
     for menu in sorted((Path(data_home) / "menus").glob("*.md")):
         try:
             when = date.fromisoformat(menu.stem[:10])
         except ValueError:
             continue
-        for dish in _menu_dinners(menu.read_text()):
-            s = slug(dish)
-            if s not in out or when > out[s]:
-                out[s] = when
+        text = menu.read_text()
+        cooked = re.findall(r"^- Cooked: (.+)$", text, re.M)
+        dishes = cooked if "## Actuals" in text else _menu_dinners(text)
+        for dish in dishes:
+            hist.setdefault(slug(_strip_sides(dish)), []).append(when)
+    return hist
+
+
+def menu_last_cooked(data_home: Path) -> dict[str, date]:
+    """Map meal-slug -> most recent date it was actually cooked."""
+    return {s: max(ds) for s, ds in _cook_history(data_home).items()}
+
+
+# Protein tagging is a keyword heuristic used only to balance variety, not to
+# be exact. Order matters: more-specific proteins are checked first so
+# "Pork Burgers" tags pork (not beef) and "Smoked Turkey" tags turkey.
+# ponytail: keyword map, extend the list if a roster meal mis-tags.
+_PROTEIN_KEYS = [
+    ("turkey", "turkey"), ("sausage", "sausage"),
+    ("hamburger", "beef"),  # before "ham": Hamburger Helper is beef, not pork
+    ("ham", "pork"), ("pork", "pork"), ("rib", "pork"), ("chop", "pork"),
+    ("chicken", "chicken"), ("buffalo", "chicken"), ("bourbon", "chicken"),
+    ("cordon", "chicken"), ("nashville hot chicken", "chicken"),
+    ("beef", "beef"), ("burger", "beef"), ("meatball", "beef"), ("meatloaf", "beef"),
+    ("sloppy", "beef"), ("hamburger helper", "beef"), ("tips", "beef"),
+    ("spaghetti", "beef"), ("tortellini", "beef"), ("tortelloni", "beef"),
+    ("taco", "beef"), ("enchilada", "beef"),
+]
+
+
+def meal_protein(name: str) -> str:
+    """Best-guess protein family for a meal name (variety heuristic)."""
+    low = name.lower()
+    for kw, protein in _PROTEIN_KEYS:
+        if kw in low:
+            return protein
+    return "other"
+
+
+def meal_stats(data_home: Path, *, today: date) -> list[dict[str, Any]]:
+    """Per roster meal: protein, times cooked, last-cooked, weeks since."""
+    hist = _cook_history(data_home)
+    out = []
+    for name in load_roster(data_home, "MEALS.md"):
+        ds = hist.get(slug(name), [])
+        last = max(ds) if ds else None
+        out.append({
+            "name": name,
+            "protein": meal_protein(name),
+            "times_cooked": len(ds),
+            "last_cooked": last.isoformat() if last else None,
+            "weeks_since": round((today - last).days / 7, 1) if last else None,
+        })
     return out
+
+
+def coverage(data_home: Path, *, today: date, n: int = 8) -> list[dict[str, Any]]:
+    """The most-neglected roster meals to surface — never-cooked first, then
+    longest-since-cooked. Drafting pulls from here so idle meals resurface
+    instead of the same dozen recycling (R: variety)."""
+    stats = meal_stats(data_home, today=today)
+    stats.sort(key=lambda s: (s["last_cooked"] is not None,
+                              -(s["weeks_since"] or 0)))
+    return stats[:n]
 
 
 def rotation_guard(data_home: Path, *, today: date,
