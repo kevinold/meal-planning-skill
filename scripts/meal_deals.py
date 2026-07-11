@@ -800,6 +800,122 @@ def _render_menu(anchor: date, letter: str, dinners: list[str],
 
 
 # ---------------------------------------------------------------------------
+# Actuals retro, card updates, variation promotion (U7)
+# ---------------------------------------------------------------------------
+
+def _load_card(data_home: Path, name: str) -> tuple[Path, dict[str, Any] | None]:
+    path = Path(data_home) / "meals" / f"{slug(name)}.md"
+    if not path.exists():
+        return path, None
+    try:
+        _, fm, body = path.read_text().split("---", 2)
+    except ValueError:
+        return path, None
+    return path, (yaml.safe_load(fm) or {})
+
+
+def _save_card(path: Path, fm: dict[str, Any], body: str | None = None) -> None:
+    if body is None:
+        try:
+            _, _, body = path.read_text().split("---", 2)
+        except (ValueError, FileNotFoundError):
+            body = f"\n\n# {fm.get('name', '')}\n"
+    head = yaml.safe_dump(fm, sort_keys=False, default_flow_style=False)
+    path.write_text(f"---\n{head}---{body}")
+
+
+def update_card(data_home: Path, name: str, *, cooked_on: str,
+                verdict: str | None = None) -> bool:
+    """Advance a card after a cook: bump times_cooked, set last_cooked (R12)."""
+    path, fm = _load_card(data_home, name)
+    if fm is None:
+        return False
+    fm["last_cooked"] = str(cooked_on)
+    fm["times_cooked"] = int(fm.get("times_cooked") or 0) + 1
+    if verdict:
+        fm.setdefault("verdicts", []).append(verdict)
+    _save_card(path, fm)
+    return True
+
+
+def promote_variation(data_home: Path, name: str, *, provenance: str) -> bool:
+    """Cooked+liked variation -> its own canonical card, with provenance (R10)."""
+    path = Path(data_home) / "meals" / f"{slug(name)}.md"
+    if path.exists():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fm = yaml.safe_load(_card_text(name).split("---", 2)[1])
+    fm["variation_of"] = provenance
+    body = (f"\n\n# {name}\n\n_Promoted from a variation of {provenance}._\n")
+    _save_card(path, fm, body)
+    return True
+
+
+def record_variation_verdict(data_home: Path, parent: str, variation: str, *,
+                             liked: bool) -> dict[str, Any] | bool:
+    """Record how a variation landed: promote if liked, back off after 2 rejects."""
+    if liked:
+        return promote_variation(data_home, variation, provenance=parent)
+    path, fm = _load_card(data_home, parent)
+    if fm is None:
+        return {"rejections": 0, "backed_off": False}
+    vars_ = fm.setdefault("variations", [])
+    entry = next((v for v in vars_ if isinstance(v, dict) and v.get("name") == variation), None)
+    if entry is None:
+        entry = {"name": variation, "rejections": 0, "backed_off": False}
+        vars_.append(entry)
+    entry["rejections"] += 1
+    entry["backed_off"] = entry["rejections"] >= 2
+    _save_card(path, fm)
+    return entry
+
+
+def record_actuals(data_home: Path, menu_date: str, *,
+                   skipped: Iterable[str] = (),
+                   receipt_total: float | None = None,
+                   today: date | None = None) -> dict[str, Any]:
+    """Close out a week: infer cooked=confirmed, advance cards, append Actuals.
+
+    Fires only if the menu has no ``## Actuals`` yet (idempotent — cards are
+    never double-counted). ``skipped`` names the dinners that were confirmed but
+    not cooked; those cards are not advanced (AE3).
+    """
+    data_home = Path(data_home)
+    menu = data_home / "menus" / f"{menu_date}.md"
+    text = menu.read_text()
+    if "## Actuals" in text:
+        return {"already_closed": True, "cooked": [], "skipped": []}
+
+    dinners = _menu_dinners(text)
+    skip_slugs = {slug(_strip_sides(s)) for s in skipped}
+    cooked, was_skipped = [], []
+    for dish in dinners:
+        clean = _strip_sides(dish)
+        if slug(clean) in skip_slugs:
+            was_skipped.append(clean)
+        else:
+            cooked.append(clean)
+            update_card(data_home, clean, cooked_on=menu_date)
+
+    lines = ["", "## Actuals", ""]
+    lines += [f"- Cooked: {c}" for c in cooked]
+    lines += [f"- Skipped: {s}" for s in was_skipped]
+    if receipt_total is not None:
+        forecast = _menu_forecast_total(text)
+        lines.append(f"- Receipt total: ${receipt_total:.2f}")
+        if forecast is not None:
+            lines.append(
+                f"- Forecast was ${forecast:.2f}; delta ${receipt_total - forecast:+.2f}")
+    menu.write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
+    return {"already_closed": False, "cooked": cooked, "skipped": was_skipped}
+
+
+def _menu_forecast_total(text: str) -> float | None:
+    m = re.search(r"Projected total:\s*\$([\d.]+)", text)
+    return float(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 

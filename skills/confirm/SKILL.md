@@ -41,12 +41,17 @@ if its menu has no `## Actuals` section (this is the retro step
 
 1. Default inference: every confirmed dinner was **cooked**.
 2. Ask exactly **one** override question — "Anything you didn't end up cooking?"
-   — and record the exceptions. Don't interrogate.
-3. Append `## Actuals` to last week's menu and, for each cooked dinner, update
-   its card (`last_cooked`, `times_cooked`, any verdict). (Card mutation lands
-   in U7.)
-4. Optionally capture the real receipt total (skippable) to compare against the
+   Pass the exceptions as `skipped=[...]`. Don't interrogate.
+3. Call `meal_deals.record_actuals(".", "<last-week-wednesday>", skipped=[...],
+   receipt_total=<optional>)`. It appends `## Actuals` to the menu and advances
+   each cooked dinner's card (`last_cooked`, `times_cooked`) — skipped cards are
+   left untouched, and it no-ops if the week is already closed.
+4. The receipt total is skippable; when given it records the delta vs the
    forecast.
+5. If a variation was tried, call `meal_deals.record_variation_verdict(".",
+   parent, variation, liked=<bool>)` — a liked variation promotes to its own
+   card with provenance; a variation rejected twice gets a back-off flag so it
+   stops being suggested.
 
 ## kw enhancement (optional)
 
