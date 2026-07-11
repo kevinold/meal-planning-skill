@@ -66,10 +66,29 @@ whenever suits you between the two:
 
 ## Knowledge-work enhancement (optional)
 
-If the compound-knowledge `kw` skills are installed, the weekly flow routes its
-brainstorm, review, and learning steps through them for a compounding knowledge
-layer. The plugin works fully without them — kw is a detected enhancement, never
-a requirement.
+If the compound-knowledge `kw` skills are installed, the weekly flow routes
+three of its stages through them for a compounding knowledge layer. **Detection
+is runtime:** the skills check whether the `kw` skills are available in the
+session and route through them only if so. The plugin works fully without them —
+kw is a detected enhancement, never a requirement, and the standalone path is
+the default codepath.
+
+kw runs with your **data repo as the working directory**, so everything it
+writes (plans, knowledge) lands in kw-native paths your data repo already uses.
+
+| Stage | kw skill | What it's given | What it adds |
+|-------|----------|-----------------|--------------|
+| Draft options (`week`) | `kw-brainstorm` (Pipeline Mode) | the committed deal digest for the week | wider, knowledge-grounded option ideas |
+| Pressure-test (`week`) | `kw-confidence` | the drafted options | flags weak assumptions before you lock |
+| Pre-confirm check (`confirm`) | `kw-review` (data-accuracy reviewer) | the raw `deals/<week>.json` | verifies BOGO/sale claims against cached data |
+| Retro (`confirm`) | `kw-compound` | the week's actuals | saves learnings to `docs/knowledge/` |
+
+Because the standalone path already writes kw-native paths, enabling kw adds
+invocation glue only — nothing about your data layout changes.
+
+> **v1 limitation:** cross-skill invocation isn't covered by an automated test
+> harness. The routing contract above is validated by manual walkthrough in both
+> modes; the standalone flow is fully tested.
 
 ## Scheduling (planned, v1.1)
 

@@ -53,8 +53,17 @@ if its menu has no `## Actuals` section (this is the retro step
    card with provenance; a variation rejected twice gets a back-off flag so it
    stops being suggested.
 
-## kw enhancement (optional)
+## kw routing (optional, runtime-detected)
 
-If compound-knowledge is installed, `kw-review` (data-accuracy reviewer) can
-verify the forecast's BOGO/sale claims against the cached Deal JSON before you
-shop. Standalone is the default; kw is detected, never required.
+Standalone is the default codepath. **Detect** whether the compound-knowledge
+`kw` skills are available this session; route through them only if present. kw
+runs with the data home as cwd.
+
+- **Before confirming:** invoke `kw-review`'s data-accuracy reviewer, giving it
+  the raw `deals/<week>.json`, to verify the forecast's BOGO/sale claims against
+  the cached Deal data. Surface anything it flags before writing the menu.
+- **After the retro:** invoke `kw-compound` on the week's actuals so the
+  learnings are saved to `docs/knowledge/` for future weeks.
+
+If kw is absent, skip both and proceed standalone. See the README's kw table for
+the full contract.

@@ -73,9 +73,17 @@ Confirmation is explicit only. "Looks good" / "sounds fine" are **not**
 confirmation. When one option is fully locked, hand off to
 `/meal-planner:confirm` to graduate it into a menu.
 
-## kw enhancement (optional)
+## kw routing (optional, runtime-detected)
 
-If compound-knowledge (kw) skills are installed, this flow can call
-`kw-brainstorm` (Pipeline Mode, seeded with the committed deal digest) to widen
-options and `kw-confidence` to pressure-test them — see the README's kw section.
-Standalone is the default path; kw is detected, never required.
+Standalone (steps 1–4) is the default codepath. **Detect** whether the
+compound-knowledge `kw` skills are available in this session; route through them
+only if present. kw runs with the data home as cwd (it writes relative paths).
+
+- **Drafting (step 4):** invoke `kw-brainstorm` in **Pipeline Mode**, seeded
+  with this week's committed deal digest (the ranked board + snapshot), to widen
+  the option ideas before you draft. Fold its suggestions into the A/B/C options.
+- **After drafting:** invoke `kw-confidence` on the drafted options to
+  pressure-test assumptions before the user locks anything.
+
+If kw is absent, do none of this and proceed standalone — the flow is complete
+without it. See the README's kw table for the full contract.
