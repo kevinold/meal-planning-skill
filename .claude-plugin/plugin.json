@@ -1,0 +1,8 @@
+{
+  "name": "meal-planner",
+  "description": "Weekly meal planning from Publix/Kroger deals plus a markdown meal-memory repo. Fetch this week's sales, draft dinner options, converge to a menu and shopping list.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Kevin Old"
+  }
+}
