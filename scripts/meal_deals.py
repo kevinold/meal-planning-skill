@@ -568,6 +568,123 @@ def _render_board(anchor: date, ranked: list[dict[str, Any]],
 
 
 # ---------------------------------------------------------------------------
+# Weekly driver: rotation guard, option board, week detection (U5)
+# ---------------------------------------------------------------------------
+
+def menu_last_cooked(data_home: Path) -> dict[str, date]:
+    """Map meal-slug -> most recent menu date it appears in (menus/ series)."""
+    out: dict[str, date] = {}
+    for menu in sorted((Path(data_home) / "menus").glob("*.md")):
+        try:
+            when = date.fromisoformat(menu.stem[:10])
+        except ValueError:
+            continue
+        for dish in _menu_dinners(menu.read_text()):
+            s = slug(dish)
+            if s not in out or when > out[s]:
+                out[s] = when
+    return out
+
+
+def rotation_guard(data_home: Path, *, today: date,
+                   weeks: int = ROTATION_WEEKS) -> dict[str, Any]:
+    """Split meal cards into eligible vs recently-cooked (< ``weeks`` old).
+
+    Recency comes from the menus/ history, not the cards, so a freshly-seeded
+    corpus with no cook history leaves everything eligible.
+    """
+    data_home = Path(data_home)
+    cooked = menu_last_cooked(data_home)
+    eligible, excluded = [], []
+    for card in sorted((data_home / "meals").glob("*.md")):
+        name = _card_name(card)
+        last = cooked.get(card.stem)
+        if last is not None and (today - last).days < weeks * 7:
+            excluded.append(name)
+        else:
+            eligible.append(name)
+    return {"eligible": eligible, "excluded": excluded,
+            "last_cooked": {k: v.isoformat() for k, v in cooked.items()}}
+
+
+def _card_name(card: Path) -> str:
+    try:
+        _, fm, _ = card.read_text().split("---", 2)
+        return (yaml.safe_load(fm) or {}).get("name") or card.stem
+    except ValueError:
+        return card.stem
+
+
+def week_state(data_home: Path, *, today: date | None = None) -> str:
+    """'new' if this week's board file is absent, else 'open' (resume it)."""
+    data_home = Path(data_home)
+    anchor = week_anchor(today or date.today(),
+                         _config_anchor(data_home))
+    board = data_home / "boards" / f"{anchor.isoformat()}.md"
+    return "open" if board.exists() else "new"
+
+
+def _config_anchor(data_home: Path) -> str:
+    cfg = Path(data_home) / "config.yml"
+    if cfg.exists():
+        return (yaml.safe_load(cfg.read_text()) or {}).get(
+            "week_anchor", "wednesday")
+    return "wednesday"
+
+
+# The persisted option board — hermes A/B/C grammar written to disk (R6, the
+# deliberate rule-break that lets Wed->Sat multi-device convergence work).
+
+def render_board(anchor: date, options: dict[str, dict[str, Any]]) -> str:
+    lines = [f"# Options — week of {anchor.isoformat()}", "",
+             "_Draft — nothing is the menu until locked in via "
+             "/meal-planner:confirm._", ""]
+    for letter in sorted(options):
+        opt = options[letter]
+        ver = opt.get("version", 1)
+        head = f"## Option {letter}" + (f" (v{ver})" if ver > 1 else "")
+        lines += [head]
+        for slot in opt.get("slots", []):
+            mark = "🔒 " if slot.get("locked") else ""
+            lines.append(f"{slot['n']}. {mark}{slot['name']}")
+        if opt.get("variation"):
+            lines.append(f"✨ Variation: {opt['variation']}")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+_SLOT_RE = re.compile(r"^(\d+)\.\s*(🔒\s*)?(.+)$")
+_OPT_RE = re.compile(r"^## Option ([A-Z])(?:\s*\(v(\d+)\))?\s*$")
+
+
+def parse_board(text: str) -> dict[str, dict[str, Any]]:
+    """Inverse of ``render_board`` — locks and versions survive the round-trip."""
+    options: dict[str, dict[str, Any]] = {}
+    current: dict[str, Any] | None = None
+    for line in text.splitlines():
+        s = line.strip()
+        mo = _OPT_RE.match(s)
+        if mo:
+            current = {"version": int(mo.group(2) or 1), "slots": [],
+                       "variation": None}
+            options[mo.group(1)] = current
+            continue
+        if current is None:
+            continue
+        if s.startswith("✨ Variation:"):
+            current["variation"] = s.split(":", 1)[1].strip()
+            continue
+        ms = _SLOT_RE.match(s)
+        if ms:
+            current["slots"].append({
+                "n": int(ms.group(1)),
+                "locked": bool(ms.group(2)),
+                "name": ms.group(3).strip(),
+            })
+    return options
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 

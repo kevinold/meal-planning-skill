@@ -1,0 +1,81 @@
+---
+name: week
+description: Plan the week's dinners against this week's grocery deals. Fetches the Wednesday flyer snapshot, ranks deals by the meals they unlock, drafts A/B/C option boards with stable slot addresses and 🔒 partial locks persisted to disk, and applies the rotation guard and preference rules. Use when the user runs /meal-planner:week, wants to plan meals for the week, or resume an in-progress option board. Detects new vs open week automatically.
+---
+
+# meal-planner: week
+
+Drive one week of meal planning. Runs any day Wed→Sat; the week is keyed to the
+Wednesday flyer drop, not Sunday. All work is in the current working directory
+(the data home). The wrapper is `${CLAUDE_PLUGIN_ROOT}/scripts/meal_deals.py`,
+run via `uv run`.
+
+## 0. Retro first (if last week is unclosed)
+
+Before planning, run the actuals retro for last week if it is unclosed — see
+`skills/confirm/SKILL.md` and the retro step. Skip if already closed.
+
+## 1. Detect week state
+
+```bash
+uv run "${CLAUDE_PLUGIN_ROOT}/scripts/meal_deals.py" board --data-home .
+```
+
+First determine state with `meal_deals.week_state(".")`:
+- **new** — no `boards/<wednesday>.md` yet. Fetch a fresh snapshot, build the
+  board, draft options (steps 2–4).
+- **open** — the board exists. Read it with `meal_deals.parse_board`, show the
+  current options with locks intact, and continue refining (step 4). **Do not
+  redraft locked slots.**
+
+## 2. Snapshot + ranked deal board (new week)
+
+Run `meal_deals.snapshot(".")` then `meal_deals.build_board(".")`. If the
+snapshot comes back `suspect`, tell the user what looks wrong (the reason) and
+ask before trusting the board — do not silently plan on drifted data.
+
+The board's **needs-matching** section lists Flipp strings the map didn't
+resolve. Match the obvious ones to canonical ingredients and append confirmed
+pairs to `deals/ingredients-map.yml` (KTD5) so next week they rank
+automatically. Never invent a match you're unsure of — leave it unmatched.
+
+## 3. Rotation guard + drafting context
+
+Call `meal_deals.rotation_guard(".", today=...)`. Draft from **eligible** meals;
+treat **excluded** (cooked within the rotation window) as off unless the user
+asks. Also load `config.yml` preferences (e.g. "avoid ground chicken
+(max 1/week)") and honor them.
+
+Each option gets exactly **one variation slot**: a "liked meal × sale item"
+twist (e.g. Beef Tacos → Chicken Nachos using the BOGO chicken).
+
+## 4. Draft options with the lock grammar
+
+Propose 2–3 labeled options (A, B, C), each 3–5 dinners numbered `1..N`, sides
+inline in parentheses. Highlight sale-based ingredients from the board.
+
+**Persist every draft revision** to `boards/<wednesday>.md` via
+`meal_deals.render_board` — this is the deliberate break from "drafts stay in
+chat": the file is how Wed→Sat multi-device convergence works. Numbering is
+stable across the session; a locked slot keeps its address and verbatim content.
+
+Follow the partial-lock workflow — the full grammar and worked golden scenarios
+are in `references/golden-scenarios.md`. In short:
+
+1. **Echo the lock back** explicitly before generating anything.
+2. **Regenerate only the named slots.** Locked slots stay verbatim.
+3. Present the refined option as the **same letter** with an iteration note
+   (`Option A (v2)`), not a new letter, unless the user asked for a merge.
+4. Show the full option after the swap with 🔒 on locked lines, and write it
+   back to the board file.
+
+Confirmation is explicit only. "Looks good" / "sounds fine" are **not**
+confirmation. When one option is fully locked, hand off to
+`/meal-planner:confirm` to graduate it into a menu.
+
+## kw enhancement (optional)
+
+If compound-knowledge (kw) skills are installed, this flow can call
+`kw-brainstorm` (Pipeline Mode, seeded with the committed deal digest) to widen
+options and `kw-confidence` to pressure-test them — see the README's kw section.
+Standalone is the default path; kw is detected, never required.
