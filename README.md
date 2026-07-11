@@ -40,14 +40,15 @@ them later is a `git mv`, not a rewrite.
 /plugin install meal-planner@meal-planner-marketplace
 ```
 
-Then, from your data repo, run `/meal-planner:init` (or just say "set up meal
-planning"). It scaffolds the data layout, writes `config.yml` (your ZIP code and
-stores), and seeds meal cards — from an existing corpus if you have one, a short
-interview otherwise, or empty.
+Then, from your data repo:
 
-> Each step is both a **command** (`/meal-planner:init` in the slash menu) and a
-> **skill** (fires from natural language like "plan this week's meals"). Skills
-> alone don't show in the `/` menu — the commands are thin shims so they do.
+```
+/meal-planner:init
+```
+
+`init` scaffolds the data layout, writes `config.yml` (your ZIP code and stores),
+and seeds meal cards — from an existing corpus if you have one, a short interview
+otherwise, or empty.
 
 ## Weekly flow
 
