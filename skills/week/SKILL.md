@@ -41,23 +41,66 @@ automatically. Never invent a match you're unsure of — leave it unmatched.
 
 ## 3. Rotation guard + drafting context
 
-Call `meal_deals.rotation_guard(".", today=...)`. Draft from **eligible** meals;
-treat **excluded** (cooked within the rotation window) as off unless the user
-asks. Also load `config.yml` preferences (e.g. "avoid ground chicken
-(max 1/week)") and honor them.
+Call `meal_deals.rotation_guard(".", today=...)`. It reads the canonical
+`MEALS.md` roster and splits it into **eligible** vs **excluded** (cooked within
+the rotation window — recency comes from actuals, so a *skipped* meal stays
+eligible). Draft from eligible; treat excluded as off unless the user asks. Load
+`SIDES.md` (`meal_deals.load_roster(".", "SIDES.md")`) for sides, and `config.yml`
+preferences (e.g. "avoid ground chicken (max 1/week)") and honor them.
 
-Each option gets exactly **one variation slot**: a "liked meal × sale item"
-twist (e.g. Beef Tacos → Chicken Nachos using the BOGO chicken).
+**Variety is the job — deals are a constraint, not the goal.** The failure mode
+is chasing the week's BOGO into a monotone option (all-pork week, all-chicken
+week) and recycling the same dozen meals while two-thirds of the roster goes
+stale. Guard against it with two signals:
+
+- **Coverage** — `meal_deals.coverage(".", today=..., n=8)` returns the most
+  neglected meals (never-cooked first, then longest-since). **Seed each option
+  with at least one or two of these**, even when they aren't on sale, so idle
+  roster meals resurface. `meal_deals.meal_stats(".", today=...)` gives per-meal
+  protein + weeks-since if you want the full picture.
+- **Protein spread** — no single option should lean on one protein for 3+ of its
+  4 dinners (check `meal_protein` / the `protein` field from `meal_stats`), and
+  across the week aim for a spread (e.g. one beef, one chicken, one pork/turkey,
+  one pasta/veg-forward). If the sale pushes everything one direction, say so and
+  deliberately diversify rather than offering a same-protein sweep.
+
+**Read the recent almanac** with `meal_deals.recent_almanac(".", today=...)` —
+last weeks' `Offered` / `Outcome` / `Dropped`. Don't re-offer something confirmed
+<2 weeks ago; honor `Dropped` notes; and if last week was heavy on one protein,
+lean the other way this week.
+
+Each option **may** include **one optional variation slot** — a genuine twist on
+a liked meal the family would be excited about (Beef Tacos → Beef Nachos). Skip
+it rather than bolting a sale item onto a meal that doesn't call for it; a
+deal-compliance "twist" is worse than none.
+
+**Dinners come from the roster, not the flyer.** Only propose meals on
+`MEALS.md`. If a strong BOGO has no matching roster meal (e.g. turkey burgers,
+ham steak), don't invent a dinner around it — either skip it or **offer to add a
+new meal to `MEALS.md`** (`meal_deals.write_roster`), confirming with the user
+first. The flyer suggests which roster meals to favor; it never defines them.
 
 ## 4. Draft options with the lock grammar
 
 Propose 2–3 labeled options (A, B, C), each 3–5 dinners numbered `1..N`, sides
-inline in parentheses. Highlight sale-based ingredients from the board.
+inline in parentheses. Give each option a short **title** (`Grill week`,
+`Value mix (Kroger-heavy)`) and put the deal rationale in each dinner line
+(`Pork Ribs — Kroger St. Louis Ribs (Potatoes)`).
 
 **Persist every draft revision** to `boards/<wednesday>.md` via
-`meal_deals.render_board` — this is the deliberate break from "drafts stay in
-chat": the file is how Wed→Sat multi-device convergence works. Numbering is
-stable across the session; a locked slot keeps its address and verbatim content.
+`meal_deals.render_board(anchor, options, notes=...)` — pass the option `title`
+per option and a board-level `notes` line summarizing the top BOGO hits, so the
+saved board carries the *reasoning*, not just bare dinner names. This is the
+deliberate break from "drafts stay in chat": the file is how Wed→Sat
+multi-device convergence works. Numbering is stable across the session; a locked
+slot keeps its address and verbatim content.
+
+**After persisting the board, call `meal_deals.write_almanac(".",
+"<wednesday>")`** — it captures this week's Offered options + Deals cited into
+`docs/knowledge/almanac/<wednesday>.md`, preserving any Outcome/Dropped already
+there. Re-run it after each revision. When the user rejects an idea ("not pasta
+again", "too much pork"), record it with
+`meal_deals.record_almanac_dropped(".", "<wednesday>", note)` so next week knows.
 
 Follow the partial-lock workflow — the full grammar and worked golden scenarios
 are in `references/golden-scenarios.md`. In short:

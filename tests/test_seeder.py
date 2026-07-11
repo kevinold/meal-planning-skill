@@ -16,6 +16,8 @@ FIX = Path(__file__).parent / "fixtures"
 ZEROCLAW = (FIX / "zeroclaw" / "2026-04-18.md").read_text()
 CONTEXT = (FIX / "meal-planning" / "CONTEXT.md").read_text()
 DIRTY_MENU = (FIX / "meal-planning" / "menus" / "2026-04-12.md").read_text()
+REF_MEALS = (FIX / "meal-planning" / "MEALS.md").read_text()  # 4 hermes meals
+REF_SIDES = (FIX / "meal-planning" / "SIDES.md").read_text()  # 7 canonical sides
 
 
 # --- parsers --------------------------------------------------------------
@@ -43,18 +45,34 @@ def test_parse_preferences_ground_chicken_rule():
     assert any("mushroom" in p.lower() for p in prefs)
 
 
-# --- seeding --------------------------------------------------------------
+# --- seeding: MEALS.md + SIDES.md rosters ---------------------------------
 
-def test_seed_writes_at_least_33_cards(tmp_path):
-    summary = md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT)
-    cards = list((tmp_path / "meals").glob("*.md"))
-    assert len(cards) >= 33
-    assert summary["cards_written"] >= 33
-    # each card has name + verdicts fields
-    fm = _frontmatter(tmp_path / "meals" / (md.slug("Beef Tacos") + ".md"))
-    assert fm["name"] == "Beef Tacos"
-    assert fm["verdicts"] == []
-    assert fm["times_cooked"] == 0
+def test_seed_writes_meals_roster_one_per_line(tmp_path):
+    summary = md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT,
+                      sides=REF_SIDES, extra_meals=REF_MEALS)
+    roster = md.load_roster(tmp_path, "MEALS.md")
+    assert len(roster) >= 33
+    assert "Beef Tacos" in roster and "Bourbon Chicken" in roster
+    # reference-only meals are folded into the roster too
+    assert "Ground Chicken Taco Bake" in roster
+    # every roster line is a single meal name
+    lines = [l for l in (tmp_path / "MEALS.md").read_text().splitlines()
+             if l.startswith("- ")]
+    assert len(lines) == len(roster)
+    assert summary["meals"] == len(roster)
+
+
+def test_seed_writes_sides_roster(tmp_path):
+    md.seed(tmp_path, [ZEROCLAW], sides=REF_SIDES)
+    sides = md.load_roster(tmp_path, "SIDES.md")
+    assert "Roasted Broccoli" in sides and "Black Beans" in sides
+    assert len(sides) == 7
+
+
+def test_seed_does_not_dump_a_card_per_dish(tmp_path):
+    # the whole point: roster is canonical, cards stay lazy
+    md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT)
+    assert list((tmp_path / "meals").glob("*.md")) == []
 
 
 def test_seed_records_preferences_in_config(tmp_path):
@@ -68,28 +86,28 @@ def test_empty_corpus_scaffolds_only(tmp_path):
     summary = md.seed(tmp_path, [], context_text=None)
     for d in ("meals", "menus", "boards", "deals", "docs/knowledge", "plans"):
         assert (tmp_path / d).is_dir()
-    assert summary["cards_written"] == 0
-    assert list((tmp_path / "meals").glob("*.md")) == []
+    assert summary["meals"] == 0
+    assert md.load_roster(tmp_path, "MEALS.md") == []
 
 
-def test_reseed_is_idempotent(tmp_path):
-    md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT)
-    before = len(list((tmp_path / "meals").glob("*.md")))
-    summary2 = md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT)
-    after = len(list((tmp_path / "meals").glob("*.md")))
-    assert after == before
-    assert summary2["cards_written"] == 0  # nothing new on re-run
+def test_reseed_preserves_manual_roster_additions(tmp_path):
+    md.seed(tmp_path, [ZEROCLAW])
+    # user hand-adds a meal to MEALS.md
+    with (tmp_path / "MEALS.md").open("a") as f:
+        f.write("- Homemade Pizza Night\n")
+    md.seed(tmp_path, [ZEROCLAW])  # re-seed must not drop it
+    roster = md.load_roster(tmp_path, "MEALS.md")
+    assert "Homemade Pizza Night" in roster
+    assert roster.count("Beef Tacos") == 1  # no duplication
 
 
-def test_dirty_menu_reconciles_without_fabricating_cards(tmp_path):
+def test_dirty_menu_reconciles_against_roster(tmp_path):
     md.seed(tmp_path, [ZEROCLAW], context_text=CONTEXT)
     (tmp_path / "menus" / "2026-04-12.md").write_text(DIRTY_MENU)
-    before = set(p.name for p in (tmp_path / "meals").glob("*.md"))
-    # reconcile must not crash and must not create cards for menu-only dishes
     report = md.reconcile_menus(tmp_path)
-    after = set(p.name for p in (tmp_path / "meals").glob("*.md"))
-    assert after == before  # no fabricated cards
+    # a menu dish already in the roster is matched; unknowns are surfaced only
     assert isinstance(report["unmatched"], list)
+    assert "Beef Tacos" not in report["unmatched"]  # in the roster
 
 
 def test_scaffold_inits_git_repo_when_absent(tmp_path):

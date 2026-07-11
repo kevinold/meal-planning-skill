@@ -331,16 +331,62 @@ def write_card(data_home: Path, name: str) -> bool:
     return True
 
 
+# ---------------------------------------------------------------------------
+# Canonical rosters: MEALS.md + SIDES.md (one name per line)
+# ---------------------------------------------------------------------------
+
+def load_roster(data_home: Path, fname: str) -> list[str]:
+    """Read a one-per-line roster (``MEALS.md`` / ``SIDES.md``) into a list.
+
+    Tolerant of ``- item`` bullets, a ``# Title`` header, and ``_italic_``
+    helper lines — those are skipped; everything else is a name.
+    """
+    path = Path(data_home) / fname
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith("_"):
+            continue
+        out.append(s[2:].strip() if s.startswith("- ") else s)
+    return [n for n in out if n]
+
+
+def write_roster(data_home: Path, fname: str, names: Iterable[str], *,
+                 title: str) -> list[str]:
+    """Merge ``names`` into a roster file, preserving existing order + manual
+    additions, deduped case-insensitively. Returns the merged list."""
+    merged = load_roster(data_home, fname)
+    seen = {n.lower() for n in merged}
+    for n in names:
+        n = (n or "").strip()
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            merged.append(n)
+    body = "\n".join(f"- {n}" for n in merged)
+    (Path(data_home) / fname).write_text(f"# {title}\n\n{body}\n")
+    return merged
+
+
 def seed(
     data_home: Path,
     corpus_texts: Iterable[str],
     *,
     context_text: str | None = None,
+    sides: str | Iterable[str] | None = None,
+    extra_meals: str | Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Scaffold the data home and seed meal cards from a corpus (R4, R5).
+    """Scaffold the data home and seed the canonical rosters (R4, R5).
 
-    Idempotent — existing cards are never overwritten. Preferences and the
-    brand watchlist are merged into config.yml.
+    Writes ``MEALS.md`` (the liked-meal roster, one per line) from the corpus
+    plus any ``extra_meals``, and ``SIDES.md`` from ``sides``. Cards are **not**
+    dumped per dish — they stay lazy, born when a meal is first cooked. Merges
+    preferences + brand watchlist into config.yml. Idempotent; manual roster
+    edits survive a re-seed.
+
+    ``sides``/``extra_meals`` accept a roster string (a MEALS.md/SIDES.md blob)
+    or an explicit list.
     """
     data_home = Path(data_home)
     scaffold(data_home)
@@ -355,17 +401,31 @@ def seed(
         for b in parse_brands(text):
             if b not in brands:
                 brands.append(b)
+    dishes += [m for m in _as_names(extra_meals) if m.lower() not in seen
+               and not seen.add(m.lower())]
 
-    written = sum(write_card(data_home, d) for d in dishes)
+    meals = write_roster(data_home, "MEALS.md", dishes, title="Meals")
+    side_names = write_roster(data_home, "SIDES.md", _as_names(sides), title="Sides")
     prefs = parse_preferences(context_text)
     _merge_config(data_home, preferences=prefs, brands=brands)
 
-    return {
-        "cards_written": written,
-        "cards_total": len(list((data_home / "meals").glob("*.md"))),
-        "brands": brands,
-        "preferences": prefs,
-    }
+    return {"meals": len(meals), "sides": len(side_names),
+            "brands": brands, "preferences": prefs}
+
+
+def _as_names(src: str | Iterable[str] | None) -> list[str]:
+    """Accept a roster blob (parse its lines) or an explicit list of names."""
+    if not src:
+        return []
+    if isinstance(src, str):
+        out = []
+        for line in src.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or s.startswith("_"):
+                continue
+            out.append(s[2:].strip() if s.startswith("- ") else s)
+        return [n for n in out if n]
+    return [str(n).strip() for n in src if str(n).strip()]
 
 
 def _merge_config(data_home: Path, **updates: Any) -> None:
@@ -379,14 +439,14 @@ def _merge_config(data_home: Path, **updates: Any) -> None:
 
 
 def reconcile_menus(data_home: Path) -> dict[str, Any]:
-    """Cross-check menu-history dishes against meal cards (R13 groundwork).
+    """Cross-check menu-history dishes against the MEALS.md roster (R13).
 
-    Never fabricates cards — a menu naming a dish with no card is reported as
-    unmatched, not silently created. Defends against dirty menu data (a menu
-    claiming matches that don't exist).
+    Never fabricates entries — a menu naming a dish not in the roster is
+    reported as unmatched, not silently added. Defends against dirty menu data
+    (a menu claiming matches that don't exist).
     """
     data_home = Path(data_home)
-    have = {p.stem for p in (data_home / "meals").glob("*.md")}
+    have = {slug(m) for m in load_roster(data_home, "MEALS.md")}
     unmatched: list[str] = []
     for menu in sorted((data_home / "menus").glob("*.md")):
         for dish in _menu_dinners(menu.read_text()):
@@ -571,19 +631,84 @@ def _render_board(anchor: date, ranked: list[dict[str, Any]],
 # Weekly driver: rotation guard, option board, week detection (U5)
 # ---------------------------------------------------------------------------
 
-def menu_last_cooked(data_home: Path) -> dict[str, date]:
-    """Map meal-slug -> most recent menu date it appears in (menus/ series)."""
-    out: dict[str, date] = {}
+def _cook_history(data_home: Path) -> dict[str, list[date]]:
+    """Map meal-slug -> the dates it was actually cooked.
+
+    Recency comes from each menu's ``## Actuals`` (``- Cooked: X``) when the
+    retro has run — so a *skipped* dinner does not count. Before the retro a
+    menu has no actuals, so its planned dinners are assumed cooked until the
+    retro corrects them.
+    """
+    hist: dict[str, list[date]] = {}
     for menu in sorted((Path(data_home) / "menus").glob("*.md")):
         try:
             when = date.fromisoformat(menu.stem[:10])
         except ValueError:
             continue
-        for dish in _menu_dinners(menu.read_text()):
-            s = slug(dish)
-            if s not in out or when > out[s]:
-                out[s] = when
+        text = menu.read_text()
+        cooked = re.findall(r"^- Cooked: (.+)$", text, re.M)
+        dishes = cooked if "## Actuals" in text else _menu_dinners(text)
+        for dish in dishes:
+            hist.setdefault(slug(_strip_sides(dish)), []).append(when)
+    return hist
+
+
+def menu_last_cooked(data_home: Path) -> dict[str, date]:
+    """Map meal-slug -> most recent date it was actually cooked."""
+    return {s: max(ds) for s, ds in _cook_history(data_home).items()}
+
+
+# Protein tagging is a keyword heuristic used only to balance variety, not to
+# be exact. Order matters: more-specific proteins are checked first so
+# "Pork Burgers" tags pork (not beef) and "Smoked Turkey" tags turkey.
+# ponytail: keyword map, extend the list if a roster meal mis-tags.
+_PROTEIN_KEYS = [
+    ("turkey", "turkey"), ("sausage", "sausage"),
+    ("hamburger", "beef"),  # before "ham": Hamburger Helper is beef, not pork
+    ("ham", "pork"), ("pork", "pork"), ("rib", "pork"), ("chop", "pork"),
+    ("chicken", "chicken"), ("buffalo", "chicken"), ("bourbon", "chicken"),
+    ("cordon", "chicken"), ("nashville hot chicken", "chicken"),
+    ("beef", "beef"), ("burger", "beef"), ("meatball", "beef"), ("meatloaf", "beef"),
+    ("sloppy", "beef"), ("hamburger helper", "beef"), ("tips", "beef"),
+    ("spaghetti", "beef"), ("tortellini", "beef"), ("tortelloni", "beef"),
+    ("taco", "beef"), ("enchilada", "beef"),
+]
+
+
+def meal_protein(name: str) -> str:
+    """Best-guess protein family for a meal name (variety heuristic)."""
+    low = name.lower()
+    for kw, protein in _PROTEIN_KEYS:
+        if kw in low:
+            return protein
+    return "other"
+
+
+def meal_stats(data_home: Path, *, today: date) -> list[dict[str, Any]]:
+    """Per roster meal: protein, times cooked, last-cooked, weeks since."""
+    hist = _cook_history(data_home)
+    out = []
+    for name in load_roster(data_home, "MEALS.md"):
+        ds = hist.get(slug(name), [])
+        last = max(ds) if ds else None
+        out.append({
+            "name": name,
+            "protein": meal_protein(name),
+            "times_cooked": len(ds),
+            "last_cooked": last.isoformat() if last else None,
+            "weeks_since": round((today - last).days / 7, 1) if last else None,
+        })
     return out
+
+
+def coverage(data_home: Path, *, today: date, n: int = 8) -> list[dict[str, Any]]:
+    """The most-neglected roster meals to surface — never-cooked first, then
+    longest-since-cooked. Drafting pulls from here so idle meals resurface
+    instead of the same dozen recycling (R: variety)."""
+    stats = meal_stats(data_home, today=today)
+    stats.sort(key=lambda s: (s["last_cooked"] is not None,
+                              -(s["weeks_since"] or 0)))
+    return stats[:n]
 
 
 def rotation_guard(data_home: Path, *, today: date,
@@ -596,23 +721,14 @@ def rotation_guard(data_home: Path, *, today: date,
     data_home = Path(data_home)
     cooked = menu_last_cooked(data_home)
     eligible, excluded = [], []
-    for card in sorted((data_home / "meals").glob("*.md")):
-        name = _card_name(card)
-        last = cooked.get(card.stem)
+    for name in load_roster(data_home, "MEALS.md"):
+        last = cooked.get(slug(name))
         if last is not None and (today - last).days < weeks * 7:
             excluded.append(name)
         else:
             eligible.append(name)
     return {"eligible": eligible, "excluded": excluded,
             "last_cooked": {k: v.isoformat() for k, v in cooked.items()}}
-
-
-def _card_name(card: Path) -> str:
-    try:
-        _, fm, _ = card.read_text().split("---", 2)
-        return (yaml.safe_load(fm) or {}).get("name") or card.stem
-    except ValueError:
-        return card.stem
 
 
 def week_state(data_home: Path, *, today: date | None = None) -> str:
@@ -635,14 +751,21 @@ def _config_anchor(data_home: Path) -> str:
 # The persisted option board — hermes A/B/C grammar written to disk (R6, the
 # deliberate rule-break that lets Wed->Sat multi-device convergence work).
 
-def render_board(anchor: date, options: dict[str, dict[str, Any]]) -> str:
+def render_board(anchor: date, options: dict[str, dict[str, Any]],
+                 *, notes: str | None = None) -> str:
     lines = [f"# Options — week of {anchor.isoformat()}", "",
              "_Draft — nothing is the menu until locked in via "
              "/meal-planner:confirm._", ""]
+    if notes:
+        lines += [f"> {notes}", ""]
     for letter in sorted(options):
         opt = options[letter]
         ver = opt.get("version", 1)
-        head = f"## Option {letter}" + (f" (v{ver})" if ver > 1 else "")
+        head = f"## Option {letter}"
+        if opt.get("title"):
+            head += f" — {opt['title']}"
+        if ver > 1:
+            head += f" (v{ver})"
         lines += [head]
         for slot in opt.get("slots", []):
             mark = "🔒 " if slot.get("locked") else ""
@@ -654,19 +777,22 @@ def render_board(anchor: date, options: dict[str, dict[str, Any]]) -> str:
 
 
 _SLOT_RE = re.compile(r"^(\d+)\.\s*(🔒\s*)?(.+)$")
-_OPT_RE = re.compile(r"^## Option ([A-Z])(?:\s*\(v(\d+)\))?\s*$")
+# Header: "## Option A", "## Option A — Grill week", "## Option C — Value mix (Kroger-heavy) (v2)".
+# Version is the trailing (vN); the title is everything between the dash and it.
+_OPT_RE = re.compile(r"^## Option ([A-Z])(?:\s*[—-]\s*(.*?))?(?:\s*\(v(\d+)\))?\s*$")
 
 
 def parse_board(text: str) -> dict[str, dict[str, Any]]:
-    """Inverse of ``render_board`` — locks and versions survive the round-trip."""
+    """Inverse of ``render_board`` — locks, versions, titles survive the round-trip."""
     options: dict[str, dict[str, Any]] = {}
     current: dict[str, Any] | None = None
     for line in text.splitlines():
         s = line.strip()
         mo = _OPT_RE.match(s)
         if mo:
-            current = {"version": int(mo.group(2) or 1), "slots": [],
-                       "variation": None}
+            title = (mo.group(2) or "").strip() or None
+            current = {"version": int(mo.group(3) or 1), "title": title,
+                       "slots": [], "variation": None}
             options[mo.group(1)] = current
             continue
         if current is None:
@@ -682,6 +808,12 @@ def parse_board(text: str) -> dict[str, dict[str, Any]]:
                 "name": ms.group(3).strip(),
             })
     return options
+
+
+def board_notes(text: str) -> str | None:
+    """The board's BOGO-hits summary line (the ``> ...`` blockquote), if any."""
+    m = re.search(r"^> (.+)$", text, re.M)
+    return m.group(1).strip() if m else None
 
 
 # ---------------------------------------------------------------------------
@@ -772,6 +904,8 @@ def confirm_menu(data_home: Path, letter: str, *,
     out = data_home / "menus" / f"{anchor.isoformat()}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(_render_menu(anchor, letter, dinners, shop))
+    if _almanac_path(data_home, anchor.isoformat()).exists():
+        record_almanac_outcome(data_home, anchor.isoformat(), confirmed=letter)
     return {"path": str(out), "date": anchor.isoformat(),
             "dinners": dinners, "shopping": shop}
 
@@ -895,6 +1029,7 @@ def record_actuals(data_home: Path, menu_date: str, *,
             was_skipped.append(clean)
         else:
             cooked.append(clean)
+            write_card(data_home, clean)  # lazy card born on first cook
             update_card(data_home, clean, cooked_on=menu_date)
 
     lines = ["", "## Actuals", ""]
@@ -907,12 +1042,133 @@ def record_actuals(data_home: Path, menu_date: str, *,
             lines.append(
                 f"- Forecast was ${forecast:.2f}; delta ${receipt_total - forecast:+.2f}")
     menu.write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
+    if _almanac_path(data_home, menu_date).exists():
+        record_almanac_outcome(data_home, menu_date,
+                               cooked=len(cooked), receipt_total=receipt_total)
     return {"already_closed": False, "cooked": cooked, "skipped": was_skipped}
 
 
 def _menu_forecast_total(text: str) -> float | None:
     m = re.search(r"Projected total:\s*\$([\d.]+)", text)
     return float(m.group(1)) if m else None
+
+
+# ---------------------------------------------------------------------------
+# Option almanac — date-keyed memory of offered/chosen/dropped (followup)
+# ---------------------------------------------------------------------------
+
+ALMANAC_DIR = "docs/knowledge/almanac"
+
+
+def _almanac_path(data_home: Path, board_date: str) -> Path:
+    return Path(data_home) / ALMANAC_DIR / f"{board_date}.md"
+
+
+def _section_body(text: str, header: str) -> str:
+    """Body between ``## header`` and the next ``## `` (or EOF), stripped."""
+    m = re.search(rf"^## {re.escape(header)}\s*\n(.*?)(?=^## |\Z)",
+                  text, re.M | re.S)
+    return m.group(1).strip("\n") if m else ""
+
+
+def _replace_section(path: Path, header: str, new_body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = path.read_text() if path.exists() else f"# Almanac\n\n## {header}\n\n"
+    pat = re.compile(rf"(^## {re.escape(header)}\s*\n)(.*?)(?=^## |\Z)",
+                     re.M | re.S)
+    body = new_body.strip("\n")
+    if pat.search(text):
+        text = pat.sub(lambda m: m.group(1) + "\n" + body + "\n\n", text)
+    else:
+        text = text.rstrip("\n") + f"\n\n## {header}\n\n{body}\n"
+    text = re.sub(r"\n{3,}", "\n\n", text)  # collapse stray blank runs
+    path.write_text(text)
+
+
+def write_almanac(data_home: Path, board_date: str) -> str:
+    """Write/refresh this week's almanac entry from its board file.
+
+    Regenerates ``## Offered`` (options + titles + slots) and ``## Deals cited``
+    (the board's BOGO-hits note) while **preserving** any ``## Outcome`` and
+    ``## Dropped`` already recorded — so re-drafting never loses the outcome.
+    """
+    board = Path(data_home) / "boards" / f"{board_date}.md"
+    btext = board.read_text()
+    options = parse_board(btext)
+    notes = board_notes(btext)
+
+    path = _almanac_path(data_home, board_date)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prior = path.read_text() if path.exists() else ""
+    outcome = _section_body(prior, "Outcome") or "_(pending)_"
+    dropped = _section_body(prior, "Dropped")
+
+    lines = [f"# Almanac — week of {board_date}", "", "## Offered", ""]
+    for letter in sorted(options):
+        opt = options[letter]
+        title = f" — {opt['title']}" if opt.get("title") else ""
+        lines.append(f"### Option {letter}{title}")
+        for slot in opt.get("slots", []):
+            mark = "🔒 " if slot.get("locked") else ""
+            lines.append(f"{slot['n']}. {mark}{slot['name']}")
+        if opt.get("variation"):
+            lines.append(f"✨ Variation: {opt['variation']}")
+        lines.append("")
+    lines += ["## Deals cited", "", notes or "_none recorded_", ""]
+    lines += ["## Outcome", "", outcome, ""]
+    lines += ["## Dropped", "", dropped]
+    path.write_text("\n".join(lines).rstrip("\n") + "\n")
+    return str(path)
+
+
+def record_almanac_outcome(data_home: Path, board_date: str, *,
+                           confirmed: str | None = None,
+                           cooked: int | None = None,
+                           receipt_total: float | None = None) -> None:
+    """Merge into this week's ``## Outcome`` — confirmed option, cooks, receipt.
+
+    Retro (cooked/receipt) runs after confirm (confirmed letter), so unspecified
+    fields are recovered from the existing line rather than overwritten.
+    """
+    path = _almanac_path(data_home, board_date)
+    prior = _section_body(path.read_text(), "Outcome") if path.exists() else ""
+    if confirmed is None:
+        m = re.search(r"Confirmed: (\S+)", prior)
+        confirmed = m.group(1) if m else None
+    parts = []
+    if confirmed:
+        parts.append(f"Confirmed: {confirmed}")
+    if cooked is not None:
+        parts.append(f"cooked {cooked}")
+    if receipt_total is not None:
+        parts.append(f"receipt ${receipt_total:.2f}")
+    _replace_section(path, "Outcome", " — ".join(parts) or "_(pending)_")
+
+
+def record_almanac_dropped(data_home: Path, board_date: str, note: str) -> None:
+    """Append a dropped/'not again' note to this week's ``## Dropped``."""
+    path = _almanac_path(data_home, board_date)
+    cur = _section_body(path.read_text(), "Dropped") if path.exists() else ""
+    new = (cur + "\n" if cur else "") + f"- {note}"
+    _replace_section(path, "Dropped", new)
+
+
+def recent_almanac(data_home: Path, *, today: date, n: int = 4) -> list[dict[str, str]]:
+    """Last ``n`` PAST almanac entries (newest first) for drafting recall."""
+    d = Path(data_home) / ALMANAC_DIR
+    if not d.exists():
+        return []
+    anchor = week_anchor(today, _config_anchor(data_home))
+    entries = []
+    for f in d.glob("*.md"):
+        try:
+            fd = date.fromisoformat(f.stem[:10])
+        except ValueError:
+            continue
+        if fd < anchor:
+            entries.append((fd, f))
+    entries.sort(key=lambda t: t[0], reverse=True)
+    return [{"date": fd.isoformat(), "text": f.read_text()} for fd, f in entries[:n]]
 
 
 # ---------------------------------------------------------------------------
