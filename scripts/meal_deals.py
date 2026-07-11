@@ -711,6 +711,62 @@ def coverage(data_home: Path, *, today: date, n: int = 8) -> list[dict[str, Any]
     return stats[:n]
 
 
+# Words too generic to signal that a deal matches a roster meal.
+_ROSTER_STOP = {
+    "and", "with", "the", "for", "bogo", "select", "anytime", "favorites",
+    "short", "cuts", "style", "skillet", "bake", "baked", "dinner", "night",
+    "slow", "cooker", "grown", "hot", "sandwiches", "sandwich", "wraps", "wrap",
+    "bowl", "cheesy", "creamy", "spicy", "smoked", "grilled",
+}
+
+
+def _words(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", s.lower())
+            if len(w) > 2 and w not in _ROSTER_STOP}
+
+
+def roster_gaps(data_home: Path, *, today: date | None = None,
+                min_savings: float = 3.0) -> list[dict[str, Any]]:
+    """High-value sale proteins that no roster meal can use — add-a-meal hints.
+
+    The 4-week dogfood kept hitting BOGO deals (turkey burgers, ham steak) with
+    real savings that no roster meal maps to, so the value went unused. A deal
+    is a gap when it names a protein (not a condiment/side), clears
+    ``min_savings``, and shares no meaningful word with any roster meal (via its
+    own name or its ingredients-map ingredient). The skill offers to add a meal
+    for these rather than inventing a dinner around the flyer.
+    """
+    data_home = Path(data_home)
+    today = today or date.today()
+    anchor = week_anchor(today, _config_anchor(data_home))
+    snap = data_home / "deals" / f"{anchor.isoformat()}.json"
+    if not snap.exists():
+        return []
+    deals = json.loads(snap.read_text())
+    imap = load_ingredients_map(data_home)
+    roster_words: set[str] = set()
+    for m in load_roster(data_home, "MEALS.md"):
+        roster_words |= _words(m)
+
+    gaps: dict[str, dict[str, Any]] = {}
+    for deal in deals:
+        name = (deal.get("product_name") or "").strip()
+        if meal_protein(name) == "other":  # condiments/sides aren't meal gaps
+            continue
+        savings = _savings(deal)
+        if savings < min_savings:
+            continue
+        ings = {ing for kw, ing in imap.items() if kw in name.lower()}
+        deal_words = _words(name) | {w for i in ings for w in _words(i)}
+        if deal_words & roster_words:  # a roster meal already relates to it
+            continue
+        key = name.lower()
+        if key not in gaps or savings > gaps[key]["savings"]:
+            gaps[key] = {"product_name": name, "retailer": deal.get("retailer"),
+                         "savings": savings, "protein": meal_protein(name)}
+    return sorted(gaps.values(), key=lambda g: g["savings"], reverse=True)
+
+
 def rotation_guard(data_home: Path, *, today: date,
                    weeks: int = ROTATION_WEEKS) -> dict[str, Any]:
     """Split meal cards into eligible vs recently-cooked (< ``weeks`` old).

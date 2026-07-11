@@ -39,6 +39,12 @@ resolve. Match the obvious ones to canonical ingredients and append confirmed
 pairs to `deals/ingredients-map.yml` (KTD5) so next week they rank
 automatically. Never invent a match you're unsure of — leave it unmatched.
 
+Also check `meal_deals.roster_gaps(".", today=...)` — high-savings sale proteins
+(e.g. a $12.99 turkey-burger BOGO) that **no roster meal can use**. Surface the
+top one or two to the user and offer to add a matching meal to `MEALS.md`
+(`meal_deals.write_roster`), so next week that deal is usable instead of wasted.
+Don't add silently — confirm the meal name first.
+
 ## 3. Rotation guard + drafting context
 
 Call `meal_deals.rotation_guard(".", today=...)`. It reads the canonical
