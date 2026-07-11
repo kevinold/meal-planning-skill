@@ -48,18 +48,36 @@ asks. Load `SIDES.md` (`meal_deals.load_roster(".", "SIDES.md")`) for the sides
 to pair inline, and `config.yml` preferences (e.g. "avoid ground chicken
 (max 1/week)") and honor them.
 
+**Read the recent almanac** with `meal_deals.recent_almanac(".", today=...)` —
+the last few weeks' `Offered` / `Outcome` / `Dropped` entries. Use it to reason
+across weeks: don't re-offer something confirmed <2 weeks ago, honor recent
+`Dropped` notes ("not pasta again"), and call out a dish you keep offering that
+never gets picked. This is how a plan a week or two later stays coherent.
+
 Each option gets exactly **one variation slot**: a "liked meal × sale item"
 twist (e.g. Beef Tacos → Chicken Nachos using the BOGO chicken).
 
 ## 4. Draft options with the lock grammar
 
 Propose 2–3 labeled options (A, B, C), each 3–5 dinners numbered `1..N`, sides
-inline in parentheses. Highlight sale-based ingredients from the board.
+inline in parentheses. Give each option a short **title** (`Grill week`,
+`Value mix (Kroger-heavy)`) and put the deal rationale in each dinner line
+(`Pork Ribs — Kroger St. Louis Ribs (Potatoes)`).
 
 **Persist every draft revision** to `boards/<wednesday>.md` via
-`meal_deals.render_board` — this is the deliberate break from "drafts stay in
-chat": the file is how Wed→Sat multi-device convergence works. Numbering is
-stable across the session; a locked slot keeps its address and verbatim content.
+`meal_deals.render_board(anchor, options, notes=...)` — pass the option `title`
+per option and a board-level `notes` line summarizing the top BOGO hits, so the
+saved board carries the *reasoning*, not just bare dinner names. This is the
+deliberate break from "drafts stay in chat": the file is how Wed→Sat
+multi-device convergence works. Numbering is stable across the session; a locked
+slot keeps its address and verbatim content.
+
+**After persisting the board, call `meal_deals.write_almanac(".",
+"<wednesday>")`** — it captures this week's Offered options + Deals cited into
+`docs/knowledge/almanac/<wednesday>.md`, preserving any Outcome/Dropped already
+there. Re-run it after each revision. When the user rejects an idea ("not pasta
+again", "too much pork"), record it with
+`meal_deals.record_almanac_dropped(".", "<wednesday>", note)` so next week knows.
 
 Follow the partial-lock workflow — the full grammar and worked golden scenarios
 are in `references/golden-scenarios.md`. In short:

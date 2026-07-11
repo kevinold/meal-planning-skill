@@ -33,6 +33,10 @@ directory (the data home). Wrapper:
 3. **Report** the menu path, dinner count, and the forecast line, and tell the
    user the list is ready to shop.
 
+`confirm_menu` and the retro auto-record the week's `## Outcome` (confirmed
+option, then cooks + receipt) into `docs/knowledge/almanac/<week>.md` — no extra
+step needed, so next week's drafting can see what was actually chosen and cooked.
+
 ## Actuals retro (closes the prior week)
 
 At the **start** of a new week's planning, before drafting, close last week out
