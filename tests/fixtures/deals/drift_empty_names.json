@@ -1,0 +1,18 @@
+[
+  {
+    "retailer": "Publix", "store_id": "1234",
+    "product_name": "", "brand": null, "size": null,
+    "regular_price": null, "sale_price": null, "savings": null,
+    "promo_type": "sale", "promo_text": null,
+    "valid_from": null, "valid_to": null,
+    "image_url": null, "source_id": "p-x01"
+  },
+  {
+    "retailer": "Publix", "store_id": "1234",
+    "product_name": "", "brand": null, "size": null,
+    "regular_price": null, "sale_price": null, "savings": null,
+    "promo_type": "sale", "promo_text": null,
+    "valid_from": null, "valid_to": null,
+    "image_url": null, "source_id": "p-x02"
+  }
+]

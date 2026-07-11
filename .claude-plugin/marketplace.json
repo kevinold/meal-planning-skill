@@ -1,0 +1,13 @@
+{
+  "name": "meal-planner-marketplace",
+  "owner": {
+    "name": "Kevin Old"
+  },
+  "plugins": [
+    {
+      "name": "meal-planner",
+      "source": "./",
+      "description": "Weekly meal planning from Publix/Kroger deals plus a markdown meal-memory repo."
+    }
+  ]
+}
