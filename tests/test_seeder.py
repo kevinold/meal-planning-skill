@@ -97,6 +97,12 @@ def test_scaffold_inits_git_repo_when_absent(tmp_path):
     assert (tmp_path / ".git").is_dir()  # non-repo data home gets git init
 
 
+def test_scaffold_writes_ingredients_map_stub(tmp_path):
+    md.scaffold(tmp_path)
+    imap = md.load_ingredients_map(tmp_path)
+    assert imap.get("pasta sauce") == "pasta sauce"
+
+
 # --- helpers --------------------------------------------------------------
 
 def _frontmatter(path):

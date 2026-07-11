@@ -163,6 +163,20 @@ _CONFIG_TEMPLATE = (
     "variation_slot: true\n"
 )
 
+# Schema: lowercase Flipp-string keyword (substring match) -> canonical
+# ingredient. The /meal-planner:week skill appends LLM-confirmed matches here
+# (KTD5); the board builder only reads it. Seeded with a few obvious ones.
+_INGREDIENTS_MAP_TEMPLATE = (
+    "# ingredients-map.yml — Flipp keyword (substring) -> canonical ingredient\n"
+    "# Grows as /meal-planner:week confirms matches for 'needs matching' deals.\n"
+    "chicken strips: chicken\n"
+    "chicken bites: chicken\n"
+    "ground beef: ground beef\n"
+    "ground turkey: ground turkey\n"
+    "pasta sauce: pasta sauce\n"
+    "ham steak: ham\n"
+)
+
 
 def scaffold(data_home: Path) -> None:
     """Create the data layout, init a git repo if absent, write a config stub.
@@ -185,6 +199,9 @@ def scaffold(data_home: Path) -> None:
     cfg = data_home / "config.yml"
     if not cfg.exists():
         cfg.write_text(_CONFIG_TEMPLATE)
+    imap = data_home / "deals" / "ingredients-map.yml"
+    if not imap.exists():
+        imap.write_text(_INGREDIENTS_MAP_TEMPLATE)
 
 
 def log_warn(msg: str) -> None:
@@ -398,6 +415,159 @@ def _menu_dinners(text: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Ranked deal board (U4)
+# ---------------------------------------------------------------------------
+
+ROTATION_WEEKS = 3  # a meal cooked within this window is "recently cooked"
+
+
+def load_ingredients_map(data_home: Path) -> dict[str, str]:
+    """Read ``deals/ingredients-map.yml`` (keyword substring -> ingredient).
+
+    The skill layer appends LLM-confirmed matches to this file (KTD5); the
+    wrapper only reads it. Missing/empty file -> empty map (all deals need
+    matching).
+    """
+    path = Path(data_home) / "deals" / "ingredients-map.yml"
+    data = yaml.safe_load(path.read_text()) if path.exists() else {}
+    return {str(k).lower(): str(v).lower() for k, v in (data or {}).items()}
+
+
+def _meal_index(data_home: Path) -> list[dict[str, Any]]:
+    index = []
+    for card in sorted((Path(data_home) / "meals").glob("*.md")):
+        text = card.read_text()
+        try:
+            _, fm, _ = text.split("---", 2)
+            meta = yaml.safe_load(fm) or {}
+        except ValueError:
+            continue
+        index.append({
+            "name": meta.get("name") or card.stem,
+            "ingredients": {str(i).lower() for i in (meta.get("ingredients") or [])},
+            "last_cooked": meta.get("last_cooked"),
+        })
+    return index
+
+
+def _savings(deal: dict[str, Any]) -> float:
+    """Best available savings estimate, tolerant of BOGO null-price records."""
+    if deal.get("savings") is not None:
+        return float(deal["savings"])
+    rp, sp = deal.get("regular_price"), deal.get("sale_price")
+    if rp is not None and sp is not None:
+        return max(0.0, float(rp) - float(sp))
+    m = re.search(r"SAVE UP TO \$?([\d.]+)", deal.get("promo_text") or "")
+    return float(m.group(1)) if m else 0.0
+
+
+def _days_left(valid_to: Any, today: date) -> int:
+    if not valid_to:
+        return 999
+    try:
+        return max(0, (date.fromisoformat(str(valid_to)[:10]) - today).days)
+    except ValueError:
+        return 999
+
+
+def _weeks_since(last_cooked: Any, today: date) -> float | None:
+    if not last_cooked:
+        return None
+    try:
+        return (today - date.fromisoformat(str(last_cooked)[:10])).days / 7
+    except ValueError:
+        return None
+
+
+def score_deal(savings: float, meals_unlocked: int, days_left: int,
+               recently_cooked: bool) -> float:
+    """Rank = meals-unlocked x savings x expiry-scarcity x rotation-freshness.
+
+    Each factor is monotonic on its own so ordering is explainable: sooner
+    expiry and a not-recently-cooked meal both raise the score.
+    """
+    scarcity = 1 + 1 / (days_left + 1)          # sooner expiry -> higher
+    freshness = 0.5 if recently_cooked else 1.0  # repeat meal -> penalised
+    return round((1 + meals_unlocked) * (1 + savings) * scarcity * freshness, 4)
+
+
+def build_board(data_home: Path, *, today: date | None = None) -> dict[str, Any]:
+    """Rank the current week's snapshot into ``deals/YYYY-MM-DD-board.md``.
+
+    Mapped deals are scored and ranked with the meals they unlock; unmapped
+    Flipp strings are surfaced (never dropped) for the skill layer to match.
+    """
+    data_home = Path(data_home)
+    cfg_anchor = "wednesday"
+    cfg_path = data_home / "config.yml"
+    if cfg_path.exists():
+        cfg_anchor = (yaml.safe_load(cfg_path.read_text()) or {}).get(
+            "week_anchor", "wednesday")
+    today = today or date.today()
+    anchor = week_anchor(today, cfg_anchor)
+
+    snap = data_home / "deals" / f"{anchor.isoformat()}.json"
+    deals = json.loads(snap.read_text()) if snap.exists() else []
+    imap = load_ingredients_map(data_home)
+    meals = _meal_index(data_home)
+
+    ranked, needs_matching = [], []
+    for deal in deals:
+        name = (deal.get("product_name") or "").strip()
+        text = name.lower()
+        ings = {ing for kw, ing in imap.items() if kw in text}
+        if not ings:
+            needs_matching.append(name or "(unnamed item)")
+            continue
+        unlocked = [m["name"] for m in meals if ings & m["ingredients"]]
+        recent = any(
+            (w := _weeks_since(m["last_cooked"], today)) is not None
+            and w < ROTATION_WEEKS
+            for m in meals if ings & m["ingredients"]
+        )
+        savings = _savings(deal)
+        ranked.append({
+            "product_name": name,
+            "retailer": deal.get("retailer"),
+            "savings": savings,
+            "valid_to": deal.get("valid_to"),
+            "meals": unlocked,
+            "score": score_deal(savings, len(unlocked),
+                                 _days_left(deal.get("valid_to"), today), recent),
+        })
+
+    ranked.sort(key=lambda d: d["score"], reverse=True)
+    out = data_home / "deals" / f"{anchor.isoformat()}-board.md"
+    out.write_text(_render_board(anchor, ranked, needs_matching, snap.name))
+    return {"path": str(out), "date": anchor.isoformat(),
+            "ranked": ranked, "needs_matching": needs_matching}
+
+
+def _render_board(anchor: date, ranked: list[dict[str, Any]],
+                  needs_matching: list[str], snap_name: str) -> str:
+    lines = [f"# Deal board — week of {anchor.isoformat()}", "",
+             f"Raw snapshot: [`{snap_name}`](./{snap_name})", "",
+             "## Ranked deals", ""]
+    if ranked:
+        lines += ["| # | Deal | Store | Save | Expires | Unlocks |",
+                  "|---|------|-------|------|---------|---------|"]
+        for i, d in enumerate(ranked, 1):
+            meals = ", ".join(d["meals"]) or "—"
+            exp = str(d["valid_to"] or "")[:10]
+            lines.append(
+                f"| {i} | {d['product_name']} | {d['retailer']} | "
+                f"${d['savings']:.2f} | {exp} | {meals} |")
+    else:
+        lines.append("_No mapped deals this week._")
+    lines += ["", "## Needs matching", ""]
+    if needs_matching:
+        lines += [f"- {n}" for n in needs_matching]
+    else:
+        lines.append("_Every deal mapped._")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -410,6 +580,8 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--data-home", default=".")
     si = sub.add_parser("scaffold", help="create the data-home layout")
     si.add_argument("--data-home", default=".")
+    sb = sub.add_parser("board", help="rank this week's snapshot into a board")
+    sb.add_argument("--data-home", default=".")
     args = p.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -420,6 +592,10 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "scaffold":
         scaffold(Path(args.data_home))
         print(f"scaffolded {args.data_home}")
+    elif args.cmd == "board":
+        res = build_board(Path(args.data_home))
+        print(json.dumps({k: res[k] for k in ("path", "date")}, indent=2))
+        print(f"{len(res['ranked'])} ranked, {len(res['needs_matching'])} need matching")
     return 0
 
 
