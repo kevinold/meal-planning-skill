@@ -145,7 +145,7 @@ Product Contract preservation: unchanged, except the former "Outstanding Questio
 ### Key Technical Decisions
 
 - KTD1. **Everything ships as plugin skills; plugin name `meal-planner`.** Claude Code deprecated plugin `commands/` in favor of `skills/`. Three user-facing skills: `/meal-planner:init` (onboarding), `/meal-planner:week` (state-detecting weekly driver), `/meal-planner:confirm` (graduate board → menu + list). Locks/swaps happen conversationally inside `week` via the hermes grammar — no separate lock skill.
-- KTD2. **Vendored script is never edited.** `scripts/grocery_deals.py` is copied verbatim from the sibling repo (drop-in updatable); all plugin logic — `config.yml` reading, validation gate, snapshot/board writers — lives in a separate `scripts/meal_deals.py` wrapper. Skills invoke via `${CLAUDE_PLUGIN_ROOT}/scripts/…` with `uv run` (PEP 723 resolves deps).
+- KTD2. **Vendored script is never edited.** `scripts/grocery_deals.py` is copied verbatim from the sibling repo (drop-in updatable); all plugin logic — `config.yml` reading, validation gate, snapshot/board writers — lives in a separate `scripts/meal_deals.py` wrapper. Skills invoke via `${CLAUDE_PLUGIN_ROOT}/scripts/…` with `uv run`. Dependency resolution: the wrapper carries its own PEP 723 header (`requests`, `pyyaml`) — the vendored script's header covers only itself; the repo root `pyproject.toml` (already scaffolded via `uv init`) carries a dev dependency group (`pytest`, `requests`, `pyyaml`) so the `uv run pytest` gate resolves in a clean checkout.
 - KTD3. **The data home is the session cwd.** Skills read/write `config.yml`, `meals/`, `menus/`, `boards/`, `deals/`, `docs/knowledge/`, `plans/` relative to the working directory. Phase A: cwd is this plugin repo (data dirs at repo root, which also satisfies kw auto-search paths). Phase B: `git mv` the data dirs into a fresh repo; no code change — the user just runs sessions from the data repo. No pointer config needed.
 - KTD4. **File schemas.** Meal cards: `meals/<slug>.md` with YAML frontmatter (`name`, `ingredients` list, `brands`, `last_cooked`, `times_cooked`, `verdicts` log, `variations`, `prices_paid`) + free prose. Boards: `boards/YYYY-MM-DD.md` (Wednesday-keyed) with slots as structured markdown (`A1 … 🔒`), lock state parseable. Deals: `deals/YYYY-MM-DD.json` = list of `Deal.to_dict()`; ranked board `deals/YYYY-MM-DD-board.md`. Menus: keep the hermes `menus/YYYY-MM-DD.md` shape + `## Actuals` section appended at retro.
 - KTD5. **Watchlist matching is LLM-judged with persisted corrections.** The watchlist derives from meal-card `ingredients` + `brands` (seeded from the 18 zeroclaw brands). Raw Flipp strings are matched by the model at board-build time; confirmed matches accrete into `deals/ingredients-map.yml` so match precision compounds. No fuzzy-match code in v1.
@@ -206,6 +206,8 @@ tests/
   test_seeder.py
   test_board.py
   test_rotation.py
+pyproject.toml          # dev deps: pytest, requests, pyyaml (uv)
+.python-version
 config.yml              # data home (Phase A)
 meals/  menus/  boards/  deals/  docs/knowledge/  plans/
 ```
