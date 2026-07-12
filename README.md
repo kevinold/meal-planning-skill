@@ -64,6 +64,24 @@ whenever suits you between the two:
 3. Next week's `/meal-planner:week` opens with a quick retro — what you actually
    cooked feeds back into your meal cards, so the plan gets smarter every week.
 
+## Memory (mnemosyne)
+
+The committed markdown **is** the memory — almanac entries
+(`docs/knowledge/almanac/`) are the episodic summaries, the live week's board
+is working memory. [mnemosyne](https://github.com/mnemosyne-oss/mnemosyne)
+provides the recall layer on top: `memory-reindex` derives a SQLite FTS index
+at `.mnemosyne/` (gitignored) from that markdown, and `memory-recall "<query>"`
+searches *all* history — old vetoes, how a meal actually went — beyond the
+3-week almanac window the week skill reads by default.
+
+Because the index is derived, it rebuilds identically anywhere you clone the
+data repo — Claude Code desktop or a [cloud
+sandbox](https://platform.claude.com/docs/en/managed-agents/cloud-sandboxes-reference).
+No MCP server, no daemon: it's a library call inside `meal_deals.py`. One
+caveat for sandboxes: the first `uv run` needs network enabled to fetch the
+`mnemosyne-memory` dependency; recall degrades gracefully (skills continue
+standalone) if it can't.
+
 ## Knowledge-work enhancement (optional)
 
 If the compound-knowledge `kw` skills are installed, the weekly flow routes
