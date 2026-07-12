@@ -56,6 +56,9 @@ if its menu has no `## Actuals` section (this is the retro step
    parent, variation, liked=<bool>)` — a liked variation promotes to its own
    card with provenance; a variation rejected twice gets a back-off flag so it
    stops being suggested.
+6. Refresh the memory index so the closed week is recallable:
+   `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/meal_deals.py" memory-reindex
+   --data-home .` (best-effort — skip on failure).
 
 ## kw routing (optional, runtime-detected)
 

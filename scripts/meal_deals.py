@@ -4,6 +4,7 @@
 # dependencies = [
 #     "requests>=2.31",
 #     "pyyaml>=6.0",
+#     "mnemosyne-memory>=3.12",
 # ]
 # ///
 
@@ -20,6 +21,7 @@ repo the user runs sessions from (KTD3).
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -202,6 +204,11 @@ def scaffold(data_home: Path) -> None:
     imap = data_home / "deals" / "ingredients-map.yml"
     if not imap.exists():
         imap.write_text(_INGREDIENTS_MAP_TEMPLATE)
+    gi = data_home / ".gitignore"
+    text = gi.read_text() if gi.exists() else ""
+    if ".mnemosyne/" not in text:  # derived index, never committed
+        gi.write_text(text + (("" if text.endswith("\n") or not text else "\n")
+                              + ".mnemosyne/\n"))
 
 
 def log_warn(msg: str) -> None:
@@ -1268,6 +1275,64 @@ def recent_almanac(data_home: Path, *, today: date, n: int = 4) -> list[dict[str
 
 
 # ---------------------------------------------------------------------------
+# Mnemosyne memory layer (markdown canonical, db derived)
+# ---------------------------------------------------------------------------
+
+MEMORY_DIR = ".mnemosyne"
+
+
+def _memory(data_home: Path):
+    """A Mnemosyne instance whose db lives inside the data home (gitignored)."""
+    mdir = Path(data_home) / MEMORY_DIR
+    # keep mnemosyne's global config out of ~/.hermes unless the user has one
+    os.environ.setdefault("MNEMOSYNE_DATA_DIR", str(mdir))
+    from mnemosyne.core.memory import Mnemosyne
+    return Mnemosyne(db_path=mdir / "mnemosyne.db")
+
+
+def memory_reindex(data_home: Path, *, today: date | None = None) -> int:
+    """Wipe and rebuild the memory db from the repo's committed markdown.
+
+    Almanac entries and menus become episodic memories; the current week's
+    board is working memory with a TTL of the next flyer drop. Rebuilding
+    from scratch is the dedup story — any clone (desktop or cloud sandbox)
+    derives the same index from the same markdown.
+    """
+    dh = Path(data_home)
+    mdir = dh / MEMORY_DIR
+    mdir.mkdir(exist_ok=True)
+    for f in mdir.glob("mnemosyne.db*"):
+        f.unlink()
+    today = today or date.today()
+    anchor = week_anchor(today, _config_anchor(dh))
+    sources = [(dh / ALMANAC_DIR, "almanac", 0.8, None),
+               (dh / "menus", "menu", 0.6, None),
+               (dh / "boards", "board", 0.5,
+                (anchor + timedelta(days=7)).isoformat())]
+    mem = None
+    count = 0
+    for folder, source, importance, valid_until in sources:
+        for f in sorted(folder.glob("*.md")) if folder.exists() else []:
+            if source == "board" and f.stem != anchor.isoformat():
+                continue  # only the live board is working memory
+            mem = mem or _memory(dh)
+            mem.remember(f.read_text(), source=source, importance=importance,
+                         valid_until=valid_until,
+                         metadata={"file": f.name})
+            count += 1
+    return count
+
+
+def memory_recall(data_home: Path, query: str, *, n: int = 5) -> list[dict[str, Any]]:
+    """Free-text recall across all indexed history (FTS + importance)."""
+    if not (Path(data_home) / MEMORY_DIR / "mnemosyne.db").exists():
+        return []
+    return [{"content": r["content"], "source": r.get("source"),
+             "score": r.get("score")}
+            for r in _memory(data_home).recall(query, top_k=n)]
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1285,6 +1350,12 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("confirm", help="graduate a locked option into a menu")
     sc.add_argument("letter", help="option letter to confirm, e.g. A")
     sc.add_argument("--data-home", default=".")
+    sm = sub.add_parser("memory-reindex", help="rebuild .mnemosyne db from markdown")
+    sm.add_argument("--data-home", default=".")
+    sr = sub.add_parser("memory-recall", help="free-text recall across history")
+    sr.add_argument("query")
+    sr.add_argument("-n", type=int, default=5)
+    sr.add_argument("--data-home", default=".")
     args = p.parse_args(argv)
 
     if args.cmd == "snapshot":
@@ -1308,6 +1379,11 @@ def main(argv: list[str] | None = None) -> int:
         f = res["shopping"]["forecast"]
         print(f"wrote {res['path']} — {len(res['dinners'])} dinners, "
               f"forecast ${f['total']:.2f} (save ${f['savings']:.2f})")
+    elif args.cmd == "memory-reindex":
+        print(f"indexed {memory_reindex(Path(args.data_home))} documents")
+    elif args.cmd == "memory-recall":
+        print(json.dumps(memory_recall(Path(args.data_home), args.query,
+                                       n=args.n), indent=2))
     return 0
 
 

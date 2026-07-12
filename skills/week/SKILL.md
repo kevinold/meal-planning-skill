@@ -78,6 +78,17 @@ last weeks' `Offered` / `Outcome` / `Dropped`. Don't re-offer something confirme
 <2 weeks ago; honor `Dropped` notes; and if last week was heavy on one protein,
 lean the other way this week.
 
+**Deep recall (mnemosyne).** On a new week, rebuild the derived memory index
+once: `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/meal_deals.py" memory-reindex
+--data-home .` (markdown stays canonical; `.mnemosyne/` is gitignored and
+rebuilds identically on any machine, desktop or cloud sandbox). Then, when
+weighing a candidate you're unsure about, ask history directly:
+`... memory-recall "pasta" --data-home .` — it searches *all* past almanacs and
+menus, not just the last 3 weeks, and surfaces old vetoes ("not pasta again")
+and how a meal actually went. If the reindex fails (e.g. no network to fetch
+the dependency the first time), continue standalone — recall is an assist,
+never a gate.
+
 Each option **may** include **one optional variation slot** — a genuine twist on
 a liked meal the family would be excited about (Beef Tacos → Beef Nachos). Skip
 it rather than bolting a sale item onto a meal that doesn't call for it; a

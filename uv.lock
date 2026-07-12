@@ -80,6 +80,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "mnemosyne-memory" },
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -89,9 +90,19 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "mnemosyne-memory", specifier = ">=3.12" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "requests", specifier = ">=2.34.2" },
+]
+
+[[package]]
+name = "mnemosyne-memory"
+version = "3.12.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/b2/d3609c8410d2e18b10b4d7b2ae05bfe71b4b181cd43c6fab812d68f604e5/mnemosyne_memory-3.12.2.tar.gz", hash = "sha256:237617d40e209ea0a5e65303f829c82ac5419a623898276bb88abbd05f24f358", size = 1344728, upload-time = "2026-07-11T18:58:59.393Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/e1/254eee253c87ae0b71b5ca0aeb07a3adf2e6de97ffdfed092d293db152b1/mnemosyne_memory-3.12.2-py3-none-any.whl", hash = "sha256:c8fdd3735b66e415f9ce523bd2869ca6a029931f905192697216ac19f06c6258", size = 581266, upload-time = "2026-07-11T18:58:57.871Z" },
 ]
 
 [[package]]

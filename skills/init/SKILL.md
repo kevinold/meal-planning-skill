@@ -21,8 +21,10 @@ plugin install directory.
    ```
 
    This creates `meals/`, `menus/`, `boards/`, `deals/`, `docs/knowledge/`,
-   `plans/`, initialises a git repo if the directory isn't one yet, and writes a
-   `config.yml` stub. It is idempotent — safe to re-run.
+   `plans/`, initialises a git repo if the directory isn't one yet, writes a
+   `config.yml` stub, and gitignores `.mnemosyne/` (the derived memory index —
+   rebuilt from markdown on any machine, never committed). It is idempotent —
+   safe to re-run.
 
 2. **Set the ZIP and stores.** Read `config.yml`. If `zip` is empty, ask the user
    for their ZIP code (the grocery-deal fetch needs it) and which stores they
