@@ -69,6 +69,9 @@ stale. Guard against it with two signals:
   across the week aim for a spread (e.g. one beef, one chicken, one pork/turkey,
   one pasta/veg-forward). If the sale pushes everything one direction, say so and
   deliberately diversify rather than offering a same-protein sweep.
+- **Season** — `meal_stats` marks each meal `off_season` for today's date. Don't
+  offer a clearly out-of-season meal (chili/soup/stew in summer, cold grill-outs
+  in deep winter) unless the user asks; `coverage` already deprioritizes them.
 
 **Read the recent almanac** with `meal_deals.recent_almanac(".", today=...)` —
 last weeks' `Offered` / `Outcome` / `Dropped`. Don't re-offer something confirmed

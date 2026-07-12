@@ -684,8 +684,44 @@ def meal_protein(name: str) -> str:
     return "other"
 
 
+# Seasonality is a light heuristic to avoid obvious mismatches (chili in July),
+# not a hard filter. Only clearly-seasonal signals are tagged; most meals are
+# "any" (year-round). ponytail: keyword sets, extend if a meal mis-tags.
+_COLD_KEYS = ("chili", "soup", "stew", "chowder", "gumbo", "pot roast", "pot pie")
+_WARM_KEYS = ("grilled", "grill", "burger", "kabob", "bbq", "salad")
+
+
+def current_season(today: date) -> str:
+    """warm (May–Sep), cold (Nov–Mar), or shoulder (Apr/Oct)."""
+    m = today.month
+    if 5 <= m <= 9:
+        return "warm"
+    if m in (11, 12, 1, 2, 3):
+        return "cold"
+    return "shoulder"
+
+
+def meal_season(name: str) -> str:
+    """'cold', 'warm', or 'any' — the season a meal fits best."""
+    low = name.lower()
+    if any(k in low for k in _COLD_KEYS):
+        return "cold"
+    if any(k in low for k in _WARM_KEYS):
+        return "warm"
+    return "any"
+
+
+def off_season(name: str, today: date) -> bool:
+    """True when a clearly-seasonal meal clashes with the calendar."""
+    ms = meal_season(name)
+    cs = current_season(today)
+    if ms == "any" or cs == "shoulder":
+        return False
+    return ms != cs
+
+
 def meal_stats(data_home: Path, *, today: date) -> list[dict[str, Any]]:
-    """Per roster meal: protein, times cooked, last-cooked, weeks since."""
+    """Per roster meal: protein, season, times cooked, last-cooked, weeks since."""
     hist = _cook_history(data_home)
     out = []
     for name in load_roster(data_home, "MEALS.md"):
@@ -694,6 +730,8 @@ def meal_stats(data_home: Path, *, today: date) -> list[dict[str, Any]]:
         out.append({
             "name": name,
             "protein": meal_protein(name),
+            "season": meal_season(name),
+            "off_season": off_season(name, today),
             "times_cooked": len(ds),
             "last_cooked": last.isoformat() if last else None,
             "weeks_since": round((today - last).days / 7, 1) if last else None,
@@ -706,7 +744,9 @@ def coverage(data_home: Path, *, today: date, n: int = 8) -> list[dict[str, Any]
     longest-since-cooked. Drafting pulls from here so idle meals resurface
     instead of the same dozen recycling (R: variety)."""
     stats = meal_stats(data_home, today=today)
-    stats.sort(key=lambda s: (s["last_cooked"] is not None,
+    # in-season first, then never-cooked, then longest-since — so a neglected
+    # chili doesn't get surfaced to cook in July.
+    stats.sort(key=lambda s: (s["off_season"], s["last_cooked"] is not None,
                               -(s["weeks_since"] or 0)))
     return stats[:n]
 
